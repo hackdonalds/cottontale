@@ -21,10 +21,17 @@ const hpText = (v: MiniVal) => (v.hp === undefined && v.mhp === undefined ? '–
 export class Log {
   lines: string[] = [];
   unread = 0;
+  /** Where the lines are on screen while the drawer is open. A new one goes straight in: a drawer is not redrawn while someone types in it, and whoever just sent a message is still in the chat box. */
+  view: HTMLElement | null = null;
   onChange: () => void = () => {};
   add(html: string, mine = false): void {
     this.lines.push(html);
     if (this.lines.length > 200) this.lines.shift();
+    if (this.view?.isConnected) {
+      if (this.lines.length === 1) this.view.replaceChildren(); // the "Rolls and messages show here" line makes way
+      this.view.append(h('div', { html }));
+      this.view.scrollTop = this.view.scrollHeight;
+    }
     if (!mine) this.unread++;
     this.onChange();
   }
@@ -38,9 +45,11 @@ export function diceSheet({ s, drawer }: Ctx, log: Log): DrawerOpts {
     render(body) {
       log.unread = 0;
       const msgs = h('div', { class: 'msgs', html: log.lines.slice(-60).map((l) => `<div>${l}</div>`).join('') || '<div class="hint">Rolls and messages show here.</div>' });
+      log.view = msgs;
       const n = s.dice.count();
       const hand = h('p', { class: 'hint', text: n ? `${s.dice.text()} in hand — drag on the table and let go to throw` : 'Tap dice to pick them up' });
-      const dice = h('div', { class: 'dice' }, ...D.map(([sides, label]) => btn(label, () => { s.dice.pickUp(sides); void s.dice.armShake(); drawer.redraw(); })),
+      const sys = s.system(); // the tray offers the dice the game uses
+      const dice = h('div', { class: 'dice' }, ...D.filter(([sides]) => !sys || sys.dice.includes(sides)).map(([sides, label]) => btn(label, () => { s.dice.pickUp(sides); void s.dice.armShake(); drawer.redraw(); })),
         btn('', () => { s.dice.empty(); drawer.redraw(); }, { icon: 'x', title: 'Put the dice back', disabled: !n }));
       const extras = h('div', { class: 'chips' },
         s.full() && btn('Secret', () => { s.dice.secret = !s.dice.secret; drawer.redraw(); }, { icon: 'eyeoff', on: s.dice.secret, title: 'Roll in secret: players see blank dice' }),
@@ -119,7 +128,7 @@ export function fightSheet(ctx: Ctx): DrawerOpts {
         const grip = h('button', { type: 'button', class: `grip${armed ? ' on' : ''}`, html: GRIP, title: `Move ${nameOf(m.v)} in the order`, 'aria-label': `Move ${nameOf(m.v)} in the order: drag, or tap for Move up and Move down`, 'aria-pressed': String(armed), onclick: () => { moving = armed ? null : m.id; drawer.redraw(); } });
         dragHandle(grip, el, () => [...body.querySelectorAll<HTMLElement>('.fighter:not(.out)')], body, {
           start: () => { held = [...body.childNodes]; },
-          end: (to) => { held = null; if (to !== null) moveTo(m.id, to); else drawer.redraw(); },
+          end: (to) => { held = null; if (to !== null && s.full()) board.commit(moveInOrder(store, m.id, to)); drawer.redraw(true); }, // at once: the finger is only just up, and this is what it did
         });
         // Tapped, the grip trades the number and the eye for the two steps: the row never grows.
         if (armed) el.append(grip, who, btn('', () => moveTo(m.id, at - 1), { icon: 'up', cls: 'step', title: 'Move up', disabled: at === 0 }), btn('', () => moveTo(m.id, at + 1), { icon: 'down', cls: 'step', title: 'Move down', disabled: at === f.order.length - 1 }));
@@ -198,6 +207,9 @@ export function miniMoreSheet({ s, drawer, notice }: Ctx): DrawerOpts {
         return h('label', { class: 'field' }, h('span', { text: label }), i);
       };
       body.append(name, h('div', { class: 'fields' }, num('Max HP', 'mhp', 1, 9999), num('Initiative', 'ini', -99, 999)));
+      // Free stat lines ("AC 15"): its owner's to write; anyone else sees them when there are any.
+      const stats = ['AC 15', 'Speed 30', 'Stat', 'Stat'].map((hint, i) => h('input', { class: 'st', maxlength: 14, placeholder: hint, 'aria-label': `Stat ${i + 1}`, autocomplete: 'off', value: v.st?.[i] ?? '', disabled: !mine, onchange: () => s.setStats(stats.map((x) => x.value)) }));
+      if (mine || v.st?.some(Boolean)) body.append(h('div', { class: 'fields' }, ...stats));
       if (!mine) return;
       if (gm) {
         const owner = h('select', { 'aria-label': 'Who may move it', onchange: () => s.setOpt('o', owner.value) });

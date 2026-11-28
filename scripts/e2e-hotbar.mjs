@@ -1,7 +1,7 @@
-// End-to-end check of the hotbar and of pinning in the library (`?ui=2`, src/ui/hotbar2.ts and
+// End-to-end check of the hotbar and of pinning in the library (``, src/ui/hotbar.ts and
 // src/ui/buildSheets.ts), on phone viewports. Its start-up, touch helpers and `layout()` are
-// those of e2e2.mjs, with the hotbar among the boxes that are measured.
-//   npm run build && node scripts/e2e2-hotbar.mjs
+// those of e2e-shell.mjs, with the hotbar among the boxes that are measured.
+//   npm run build && node scripts/e2e-hotbar.mjs
 import { spawn } from 'node:child_process';
 import { createRequire } from 'node:module';
 
@@ -33,7 +33,7 @@ async function join(name, room, viewport) {
   const page = await (await browser.newContext({ ...devices['iPhone 13'], viewport })).newPage();
   page.setDefaultTimeout(30000 * SLOW);
   page.on('pageerror', (e) => { console.log('pageerror', name, e.stack ?? e.message); done(1); });
-  await page.goto(`http://localhost:${PORT}/?ui=2#room=${room}&relays=ws://localhost:${RELAY}`);
+  await page.goto(`http://localhost:${PORT}/#room=${room}&relays=ws://localhost:${RELAY}`);
   await enter(page, name);
   return page;
 }

@@ -1,5 +1,5 @@
-// End-to-end check of selecting an area in Build (the redesigned chrome, `?ui=2`), on phone viewports.
-//   npm run build && node scripts/e2e2-area.mjs
+// End-to-end check of selecting an area in Build (the redesigned chrome, ``), on phone viewports.
+//   npm run build && node scripts/e2e-area.mjs
 // Arm it from Make (or More), drag a rectangle with one finger, and everything standing in it is
 // selected: Move, Turn, Duplicate and Delete then work on all of it, each as one step of undo.
 import { spawn } from 'node:child_process';
@@ -33,7 +33,7 @@ async function join(name, room, viewport) {
   const page = await (await browser.newContext({ ...devices['iPhone 13'], viewport })).newPage();
   page.setDefaultTimeout(30000 * SLOW);
   page.on('pageerror', (e) => { console.log('pageerror', name, e.stack ?? e.message); done(1); });
-  await page.goto(`http://localhost:${PORT}/?ui=2#room=${room}&relays=ws://localhost:${RELAY}`);
+  await page.goto(`http://localhost:${PORT}/#room=${room}&relays=ws://localhost:${RELAY}`);
   await page.fill('#name', name);
   await page.tap('#join');
   await page.waitForSelector('#app .dock .slot');

@@ -1,6 +1,6 @@
-// End-to-end check of the new lobby and the first run (`?ui=2`, src/ui/lobby.ts, src/ui/firstRun.ts), on phone viewports.
-//   npm run build && node scripts/e2e2-lobby.mjs
-// Beside scripts/e2e2.mjs (the chrome itself) until the new chrome takes over: start a table and be its GM,
+// End-to-end check of the new lobby and the first run (``, src/ui/lobby.ts, src/ui/firstRun.ts), on phone viewports.
+//   npm run build && node scripts/e2e-lobby.mjs
+// Beside scripts/e2e-shell.mjs (the chrome itself) until the chrome takes over: start a table and be its GM,
 // pick a theme and get a scene, invite a player who picks a character, and let everyone build.
 import { spawn } from 'node:child_process';
 import { createRequire } from 'node:module';
@@ -28,7 +28,7 @@ await new Promise((r) => setTimeout(r, 1000));
 
 const browser = await chromium.launch({ channel, args: ['--use-gl=swiftshader', '--enable-unsafe-swiftshader'] });
 const SHOTS = process.env.E2E_SHOTS; // a folder: keep a picture of each state
-const BASE = `http://localhost:${PORT}/?ui=2`, RELAYS = `relays=ws://localhost:${RELAY}`;
+const BASE = `http://localhost:${PORT}/`, RELAYS = `relays=ws://localhost:${RELAY}`;
 
 /** A device of its own (its own key and local storage). */
 async function device(viewport) {
@@ -93,10 +93,10 @@ for (const [label, viewport] of [['portrait', { width: 360, height: 640 }], ['la
   const mo = await device(viewport);
   const p = await open(mo, 'Mo', `${BASE}#${RELAYS}`);
   const first = await p.evaluate(() => {
-    const el = document.querySelector('#welcome'), old = document.querySelector('#lobby');
-    return { step: el.dataset.step, old: old.hidden && !old.children.length, text: el.innerText, ids: [...el.querySelectorAll('[id]')].filter((e) => e.checkVisibility()).map((e) => e.id).join(), names: document.querySelectorAll('#name').length, scrolls: el.scrollHeight > el.clientHeight + 1 };
+    const el = document.querySelector('#welcome');
+    return { step: el.dataset.step, text: el.innerText, ids: [...el.querySelectorAll('[id]')].filter((e) => e.checkVisibility()).map((e) => e.id).join(), names: document.querySelectorAll('#name').length, scrolls: el.scrollHeight > el.clientHeight + 1 };
   });
-  assert(first.old && first.step === 'home' && first.names === 1, 'the new lobby stands in for the old form');
+  assert(first.step === 'home' && first.names === 1, 'the lobby is the first thing there is');
   assert(first.ids === 'name,lbStart' && /Start a table/.test(first.text) && /Join a table/.test(first.text), `two choices, start or join, and no table to go back to yet (${first.ids})`);
   assert(!/nostr|relay|encrypt|key\b/i.test(first.text), 'the first screen speaks plainly: no relays, keys or encryption');
   assert(!first.scrolls, 'and it fits without scrolling');

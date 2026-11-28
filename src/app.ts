@@ -1,9 +1,10 @@
-// The new chrome (the redesign, behind `?ui=2` until it takes over from main.ts): a session
+// The chrome: a session
 // (src/session.ts) with the dock, drawers, notices and pages of src/ui on top. This file only
 // wires them together; what each part does lives in its own module.
 
 import './ui/shell.css';
 import { EMOTES } from './board';
+import { BLOCKS, MINIS, PROPS } from './catalog';
 import * as registry from './registry';
 import { ls, startSession, type Session } from './session';
 import { armKey, watchLibrary, type Ctx } from './ui/buildSheets';
@@ -11,7 +12,7 @@ import { showDisplay } from './ui/display';
 import { mountDock, type Dock } from './ui/dock';
 import { mountDrawer } from './ui/drawer';
 import { thumb } from './ui/face';
-import { mountHotbar, type Hotbar } from './ui/hotbar2';
+import { mountHotbar, type Hotbar } from './ui/hotbar';
 import { mountFirstRun, type FirstRun } from './ui/firstRun';
 import { registerImportPage } from './ui/importPage';
 import { mountNotice } from './ui/notice';
@@ -27,9 +28,8 @@ import { initThemeEditor } from './ui/themeEditor';
 /** `started`: the table was started from the lobby, not joined: if it turns out to be new, this device is its GM. `display`: this device is a table screen. */
 export async function play(name: string, code: string, relays: string[], color: string, { started = false, display = false } = {}): Promise<void> {
   if (display) return showDisplay(code, relays); // a table screen has no chrome to wire up (src/ui/display.ts)
-  // Of the old chrome only the parts that are reused stay: the Prep pages, the character sheet, the rules picker and the roll toast.
+  // The page brings the few things this chrome does not build itself (index.html): the character sheet, the rules picker, the roll toast and the full-screen pages.
   const hud = document.getElementById('hud')!;
-  for (const kid of [...hud.children]) if (!['prepPages', 'sheet', 'rules', 'toast'].includes(kid.id)) kid.remove();
   hud.hidden = false;
   hud.style.setProperty('--dock', '52px');
   const root = document.createElement('div');
@@ -67,12 +67,11 @@ export async function play(name: string, code: string, relays: string[], color: 
     },
   });
   const s = session;
-  document.getElementById('lobby')!.hidden = true;
   const drawer = mountDrawer(root, () => { if (drawer.id) openLegacy(null, false); dock?.render(); hotbar?.render(); inset(); });
   const ctx: Ctx = { s, drawer, notice };
   log.onChange = () => { if (drawer.id === 'dice') drawer.redraw(); dock?.render(); };
 
-  /** The sheets kept from the old chrome (the character sheet, the rules picker): one at a time, and never with a drawer. */
+  /** The sheets the page brings (the character sheet, the rules picker): one at a time, and never with a drawer. */
   function openLegacy(id: string | null, closeDrawer = true): void {
     if (id && closeDrawer) drawer.close();
     for (const el of document.querySelectorAll<HTMLElement>('#hud .sheet')) el.classList.toggle('closed', el.id !== id);
@@ -114,21 +113,27 @@ export async function play(name: string, code: string, relays: string[], color: 
   dock = mountDock(root, ctx, log, () => prep);
   hotbar = mountHotbar(root, ctx);
   /** Tell the board how much of the canvas the chrome covers, so "the middle of the table" is the middle of what can be seen. */
-  let was = '';
   function inset(): void {
-    if (!dock) return;
+    if (!dock || prep?.isOpen) return; // a page has the screen, and the dock is not laid out: the theme editor says what its panel covers (ui/themeEditor.ts)
     const r = dock.el.getBoundingClientRect(), side = r.height > r.width, d = drawer.id ? drawer.el.getBoundingClientRect() : null;
-    const now = side ? `0,${Math.round(innerWidth - (d ? Math.min(d.left, r.left) : r.left))}` : `${Math.round(innerHeight - (d && drawer.el.dataset.h !== 'full' ? d.top : r.top))},0`;
-    if (now === was) return;
-    was = now;
-    const [bottom, right] = now.split(',').map(Number);
-    s.board.setInset(bottom, right);
+    if (side) s.board.setInset(0, Math.round(innerWidth - (d ? Math.min(d.left, r.left) : r.left)));
+    else s.board.setInset(Math.round(innerHeight - (d && drawer.el.dataset.h !== 'full' ? d.top : r.top)), 0);
   }
   addEventListener('resize', () => setTimeout(inset));
+  // The one pair of keys everyone reaches for at a keyboard. (Escape closes a drawer or a page; there are no other shortcuts: every action has a place on screen.)
+  addEventListener('keydown', (e) => {
+    if (!(e.ctrlKey || e.metaKey) || (e.target as HTMLElement).matches?.('input, textarea, select')) return;
+    const k = e.key.toLowerCase();
+    if (k !== 'z' && k !== 'y') return;
+    e.preventDefault();
+    s.undo(k === 'y' || e.shiftKey);
+  });
+  // Back from a page, the dock is on the table again (the theme editor lets go of its own inset as it leaves: after that).
+  new MutationObserver(() => setTimeout(inset)).observe(document.getElementById('prepPages')!, { attributes: true, attributeFilter: ['hidden'] });
   first = mountFirstRun(ctx);
   if (started) void s.claimNew();
   ready = true;
   s.touch();
   redraw();
-  Object.assign(window, { __ct: { store: s.store, net: s.net, board: s.board, sound: s.sound, session: s, blobs: s.blobs, packs: s.packs, sounds: s.tableSounds, registry, ui: { prep, drawer }, themeEd } });
+  Object.assign(window, { __ct: { store: s.store, net: s.net, board: s.board, sound: s.sound, session: s, blobs: s.blobs, packs: s.packs, sounds: s.tableSounds, registry, catalog: { BLOCKS, PROPS, MINIS }, ui: { prep, drawer, log }, themeEd } });
 }

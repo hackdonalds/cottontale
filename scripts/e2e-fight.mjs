@@ -1,6 +1,6 @@
 // End-to-end check of rearranging the turn order by hand in the Fight drawer of the new
-// chrome (`?ui=2`), on phone viewports: by dragging a row's grip, and by tapping it.
-//   npm run build && node scripts/e2e2-fight.mjs
+// chrome (``), on phone viewports: by dragging a row's grip, and by tapping it.
+//   npm run build && node scripts/e2e-fight.mjs
 import { spawn } from 'node:child_process';
 import { createRequire } from 'node:module';
 
@@ -32,7 +32,7 @@ async function join(name, room, viewport) {
   const page = await (await browser.newContext({ ...devices['iPhone 13'], viewport })).newPage();
   page.setDefaultTimeout(30000 * SLOW);
   page.on('pageerror', (e) => { console.log('pageerror', name, e.stack ?? e.message); done(1); });
-  await page.goto(`http://localhost:${PORT}/?ui=2#room=${room}&relays=ws://localhost:${RELAY}`);
+  await page.goto(`http://localhost:${PORT}/#room=${room}&relays=ws://localhost:${RELAY}`);
   await page.fill('#name', name);
   await page.tap('#join');
   await page.waitForSelector('#app .dock .slot');

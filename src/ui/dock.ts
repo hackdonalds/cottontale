@@ -6,6 +6,7 @@
 import { BLOCKS, MINIS, PROPS } from '../catalog';
 import { EDGES, type CellVal, type MiniVal } from '../rules';
 import { LOOSE } from '../loose';
+import { buzz } from '../haptics';
 import { kindOf } from '../pick';
 import { armKey, lastPiece, makeSheet, pieceMoreSheet, piecesSheet, shapeSheet, type Ctx } from './buildSheets';
 import { ico } from './dom';
@@ -38,7 +39,7 @@ export function mountDock(root: HTMLElement, ctx: Ctx, log: Log, prep: () => Pre
   function selName(): string {
     const m = s.sel();
     if (m) return m.n || MINIS[m.k]?.name || 'Figure';
-    const keys = board.picked;
+    const keys = board.offered ? [board.offered] : board.picked; // what is on offer to be broken is named like a selection
     if (keys.length !== 1) return keys.length ? `${keys.length} pieces` : '';
     const v = store.get<CellVal & MiniVal>(keys[0]), kind = kindOf(keys[0]);
     if (!v) return '';
@@ -60,6 +61,7 @@ export function mountDock(root: HTMLElement, ctx: Ctx, log: Log, prep: () => Pre
       area: board.areaPick,
       placing: board.placing,
       hidden: !!m?.h,
+      breaking: !!board.offered,
       sheets: !!s.system(),
       tool: board.tool === 'ruler' ? { ruler: board.rulerMode, blast: r?.m === 'circle' } : board.tool === 'fog' ? { fog: board.fogHide ? 'hide' : 'reveal', asPlayers: s.seeingAsPlayers() } : undefined,
     };
@@ -70,7 +72,7 @@ export function mountDock(root: HTMLElement, ctx: Ctx, log: Log, prep: () => Pre
   const acts: Record<string, () => void> = {
     build: () => { drawer.close(); s.setMode('build'); },
     play: () => { drawer.close(); s.setMode('play'); },
-    done: () => { drawer.close(); if (board.tool === 'ruler' || board.tool === 'fog') s.setTool('move'); else if (s.armed()) s.disarm(); else if (board.areaPick) s.selectArea(false); else s.deselect(); },
+    done: () => { drawer.close(); if (board.offered) board.withdrawOffer(); else if (board.tool === 'ruler' || board.tool === 'fog') s.setTool('move'); else if (s.armed()) s.disarm(); else if (board.areaPick) s.selectArea(false); else s.deselect(); },
     area: () => s.selectArea(false),
     // the selection
     move: () => s.place(),
@@ -109,6 +111,7 @@ export function mountDock(root: HTMLElement, ctx: Ctx, log: Log, prep: () => Pre
     circle: () => { board.rulerMode = 'circle'; s.touch(); },
     cone: () => { board.rulerMode = 'cone'; s.touch(); },
     blast: () => s.blastHere(),
+    break: () => { buzz(20); board.breakOffered(); },
     fogHide: () => { board.fogHide = true; s.touch(); },
     fogShow: () => { board.fogHide = false; s.touch(); },
     revealAll: () => s.revealAll(),
@@ -136,7 +139,7 @@ export function mountDock(root: HTMLElement, ctx: Ctx, log: Log, prep: () => Pre
         return `<button data-slot="${x.id}" class="slot${on ? ' on' : ''}"${on ? ' aria-pressed="true"' : ''}${x.off ? ' aria-disabled="true"' : ''}>${ico(x.icon)}<span>${x.label}</span></button>`;
       }).join('');
       el.style.setProperty('--n', String(slots.length));
-      el.dataset.state = st.sel !== 'none' ? 'sel' : st.armed ? 'armed' : st.tool ? 'tool' : st.mode;
+      el.dataset.state = st.sel !== 'none' ? 'sel' : st.armed ? 'armed' : st.tool || st.breaking ? 'tool' : st.mode;
     }
     // Dice in hand, or lines not read yet, show on the Dice slot.
     const dice = el.querySelector<HTMLElement>('[data-slot="dice"]');
@@ -154,7 +157,7 @@ export function mountDock(root: HTMLElement, ctx: Ctx, log: Log, prep: () => Pre
     clearTimeout(hideTimer);
     if (!undo.hidden && st.mode !== 'build' && !fog) hideTimer = setTimeout(render, Math.max(0, until - Date.now()) + 50);
     // Say what was just selected, once.
-    const name = selName(), n = board.picked.length, id = `${board.selected ?? ''}|${n}|${board.picked[0] ?? ''}|${board.picked[n - 1] ?? ''}`; // (an area is thousands of keys: its ends name it well enough)
+    const name = selName(), n = board.picked.length, id = `${board.selected ?? ''}|${n}|${board.picked[0] ?? ''}|${board.picked[n - 1] ?? ''}|${board.offered ?? ''}`; // (an area is thousands of keys: its ends name it well enough)
     if (id !== named) { named = id; if (name) notice.say(name, 1600); }
     document.body.dataset.mode = st.mode;
   }

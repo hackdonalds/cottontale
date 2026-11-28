@@ -1,5 +1,5 @@
-// End-to-end check of the redesigned chrome (`?ui=2`, src/app.ts), on phone viewports.
-//   npm run build && node scripts/e2e2.mjs
+// End-to-end check of the redesigned chrome (``, src/app.ts), on phone viewports.
+//   npm run build && node scripts/e2e-shell.mjs
 // It grows with the redesign and takes the place of the phone section of e2e.mjs when the
 // new chrome takes over. Every state the dock can be in goes through `layout()`.
 import { spawn } from 'node:child_process';
@@ -33,7 +33,7 @@ async function join(name, room, viewport) {
   const page = await (await browser.newContext({ ...devices['iPhone 13'], viewport })).newPage();
   page.setDefaultTimeout(30000 * SLOW);
   page.on('pageerror', (e) => { console.log('pageerror', name, e.stack ?? e.message); done(1); });
-  await page.goto(`http://localhost:${PORT}/?ui=2#room=${room}&relays=ws://localhost:${RELAY}`);
+  await page.goto(`http://localhost:${PORT}/#room=${room}&relays=ws://localhost:${RELAY}`);
   await page.fill('#name', name);
   await page.tap('#join');
   await page.waitForSelector('#app .dock .slot');
@@ -128,7 +128,7 @@ for (const [label, viewport] of [['portrait', { width: 360, height: 640 }], ['la
   }, share);
   const fits = async (what, share = BUDGET.swapped) => { const bad = await layout(share); assert(!bad.length, `${what}: layout holds${bad.length ? ` — ${bad.join('; ')}` : ''}`); await shot(what.replace(/\W+/g, '-')); };
 
-  assert(await p.evaluate(() => !document.querySelector('#tools, #menu, #ring, #top') && document.querySelector('#lobby').hidden), 'the old chrome is gone and the table is up');
+  assert(await p.evaluate(() => !document.querySelector('#welcome')), 'the lobby is gone and the table is up');
   assert(await slots() === 'build,fight,dice,quick,tools,table', `a GM in Play sees six slots (${await slots()})`);
   const rail = await p.evaluate(() => { const r = document.querySelector('#app .dock').getBoundingClientRect(); return r.height > r.width; });
   assert(rail === (label === 'landscape'), label === 'landscape' ? 'held sideways, the dock is a rail on the side' : 'held upright, the dock is one row along the bottom');

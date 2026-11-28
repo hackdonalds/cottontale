@@ -1,4 +1,4 @@
-/* The lobby of the new chrome (src/ui/lobby.ts). Base rules are a phone held upright: one
+/* The lobby of the chrome (src/ui/lobby.ts). Base rules are a phone held upright: one
    column, centred in what the keyboard leaves of the screen, scrolling inside itself when
    that is not enough, with the step's one decision kept in view. */
 #welcome { position: fixed; left: 50%; top: calc((100dvh - var(--kb) + var(--st) - var(--sb)) / 2); transform: translate(-50%, -50%); width: min(420px, calc(100vw - 24px - var(--sl) - var(--sr))); max-height: calc(100dvh - 24px - var(--st) - var(--sb) - var(--kb)); overflow: hidden auto; overscroll-behavior: contain; padding: 16px; display: flex; flex-direction: column; gap: 12px; }

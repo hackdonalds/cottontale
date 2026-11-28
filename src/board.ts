@@ -1514,6 +1514,8 @@ export class Board {
     const key = this.eraseTarget(), v = key && this.store.get<CellVal>(key);
     return key && v && broken(key, v.i) !== undefined ? key : null;
   }
+  /** Call the offer off: the piece stays as it is. */
+  withdrawOffer(): void { this.offer(null); }
   private offer(key: string | null): void {
     if (key === this.offered) return;
     this.offered = key;

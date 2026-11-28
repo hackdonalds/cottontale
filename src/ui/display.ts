@@ -5,7 +5,7 @@
 // src/rules.ts). It follows the table to its active board and the camera to whose turn it is.
 //
 // Two halves live here. `showDisplay` is the screen itself, opened by a link
-// (`?ui=2&display=1#room=…`): no lobby, no name asked. The rest is the GM's side, in the Table
+// (`?display=1#room=…`): no lobby, no name asked. The rest is the GM's side, in the Table
 // drawer's People section: the link (to copy, share or scan), and "Show this on the table
 // screen", which sends the GM's camera for screens to glide to (the live message `cam`; only a
 // GM's is taken up, and only by a screen). "Follow me" sends it as the GM looks around.
@@ -30,7 +30,7 @@ const SCREEN_COLOR = '#8b8d98';
 /** With "Follow me" on, the GM's camera is sent at most this often, and only while it moves. */
 const FOLLOW_MS = 250;
 
-/** The link that opens a table as its screen: the invite, with `display=1` (and the new chrome, which the screen is part of). */
+/** The link that opens a table as its screen: the invite, with `display=1`. */
 export function screenLink(invite: string): string {
   const u = new URL(invite);
   u.searchParams.set('ui', '2');
@@ -41,11 +41,10 @@ export function screenLink(invite: string): string {
 // ---- the screen itself ------------------------------------------------------------
 
 export async function showDisplay(code: string, relays: string[]): Promise<void> {
-  // Of the old chrome only the roll toast is shown; the sheet stays (closed) because sheet rolls are read by it.
+  // Of what the page brings only the roll toast is shown; the sheet stays (closed) because sheet rolls are read by it.
   const hud = document.getElementById('hud')!;
   for (const kid of [...hud.children]) if (!['sheet', 'rules', 'toast'].includes(kid.id)) kid.remove();
   hud.hidden = false;
-  document.getElementById('lobby')!.hidden = true;
   document.body.classList.add('display', 'player');
   const banner = h('div', { class: 'banner', role: 'status', hidden: true });
   const root = h('div', { id: 'app' }, banner);

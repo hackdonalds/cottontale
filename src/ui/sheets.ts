@@ -3,8 +3,7 @@
 // height when tapped (never swipe-only) and can also be dragged. A sheet that is over the
 // table drops to peek when a finger lands on the table.
 //
-// Which sheet is open stays the business of whoever opens it (`.closed`, see openSheet in
-// main.ts): this module only watches. The heights themselves are CSS (`.sheet[data-h]` in
+// Which sheet is open stays the business of whoever opens it (`.closed`, see app.ts): this module only watches. The heights themselves are CSS (`.sheet[data-h]` in
 // style.css), which is also where landscape phones and large screens dock sheets to the side.
 
 export type Detent = 'peek' | 'half' | 'full';

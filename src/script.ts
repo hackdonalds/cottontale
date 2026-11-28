@@ -141,7 +141,7 @@ export async function scriptsHash(sys: Pick<System, 'id' | 'scripts'>): Promise<
   } catch { return ''; }
 }
 
-/** What this module needs from the app (src/main.ts). */
+/** What this module needs from the app (src/app.ts). */
 export interface ScriptHost {
   system(): System | null;
   /** Would this device apply the rules for something it did itself, right now? */

@@ -129,7 +129,7 @@ export async function startSession({ canvas, name, code, relays, color: myColor,
         fell(out.falls);
       } else if (sx || sz) { // something is in the way: it leans and stays
         board.nudge(id, sx * 2, sz * 2);
-        navigator.vibrate?.(20);
+        buzz(20);
       }
       later();
     },
@@ -295,7 +295,7 @@ export async function startSession({ canvas, name, code, relays, color: myColor,
     const out = blast(store, c, radius, true);
     board.editAll(out.edits);
     board.rock(c, radius);
-    navigator.vibrate?.(30);
+    buzz(30);
     void send({ y: 'blast', c, r: radius });
     fell(out.falls);
   }
@@ -385,7 +385,7 @@ export async function startSession({ canvas, name, code, relays, color: myColor,
     // Simulate the throw, share the recording, and let everyone watch it land.
     const t = await simulate(kinds, starts, vel, target, store, tray, board.solidsNear(target, tray + 1));
     board.dice.endHold();
-    if (sheet) { navigator.vibrate?.(12); return sheet.landed(t); } // the sheet reads its own dice
+    if (sheet) { buzz(12); return sheet.landed(t); } // the sheet reads its own dice
     const r = rollValues(kinds, results(t)!);
     void send({ y: 'roll', d, r, mod, t, ...(secret ? { s: true } : {}) });
     buzz(12);
@@ -464,7 +464,7 @@ export async function startSession({ canvas, name, code, relays, color: myColor,
     armBoulder(false);
     if (at !== here) return;
     void send({ y: 'boulder', t });
-    navigator.vibrate?.(20);
+    buzz(20);
     // The figures in its way go down as it reaches them: ordinary edits, one undo step, made here only.
     const hits = boulderHits(t, store);
     let step: ReturnType<typeof board.commit> | undefined;
@@ -565,6 +565,13 @@ export async function startSession({ canvas, name, code, relays, color: myColor,
     if (!v || !may(v)) return;
     const { [key]: _, ...rest } = v;
     board.write([[`m:${board.selected}`, value === undefined || value === '' ? rest : { ...rest, [key]: value }]]);
+  }
+  /** The selected mini's free stat lines ("AC 15"): at most four, short; with none left the field goes. */
+  function setStats(lines: string[]): void {
+    const v = sel();
+    if (!v || !may(v)) return;
+    const st = lines.slice(0, 4).map((x) => x.trim().slice(0, 14)), { st: _, ...rest } = v;
+    board.write([[`m:${board.selected}`, st.some(Boolean) ? { ...rest, st } : rest]]);
   }
   /** Damage (negative) or healing for the selected mini, or for the ones named. */
   function hurt(by: number, ids: string[] = board.selected ? [board.selected] : []): void {
@@ -1046,7 +1053,7 @@ export async function startSession({ canvas, name, code, relays, color: myColor,
     mini: { get kind() { return miniKind; }, get color() { return miniColor; }, set color(c: string) { miniColor = c; later(); } },
     scatter: { get kind() { return pourKind; }, set kind(k: string) { pourKind = k; later(); }, get count() { return pourCount; }, set count(n: number) { pourCount = n; later(); } },
     // the selection
-    sel, mine, patch, setOpt, hurt, deselect, selectArea, selectGround, place, turnSel, copySel, removeSel, emote, aim,
+    sel, mine, patch, setOpt, setStats, hurt, deselect, selectArea, selectGround, place, turnSel, copySel, removeSel, emote, aim,
     // dice and chat
     dice: { pickUp, empty: emptyHand, text: handText, count: () => handKinds().length, get secret() { return secret; }, set secret(on: boolean) { secret = on && full(); later(); }, get shake() { return shakeOn; }, setShake, canShake, armShake },
     hold: (kinds: Kind[], text: string, landed: (t: Throw) => void) => { hand.clear(); handMod = 0; asked = { kinds, text, landed }; syncHand(); hooks.grabbed(); },

@@ -26,7 +26,7 @@ first, then enhance for larger screens.
   in `src/catalog.ts`) — never add per-instance geometry or materials. Shadows
   redraw only when the table changes (`touched()`), not when the camera moves.
 - **Replace, never stack:** the dock shows at most five or six slots in any mode; a sheet takes
-  the place of what it would cover; Prep pages take the whole screen. New states go into `layout()` in `scripts/e2e.mjs`.
+  the place of what it would cover; Prep pages take the whole screen. New states go into `layout()` in `scripts/e2e-shell.mjs`.
 - **Verify on a phone viewport:** `npm run e2e` runs phone portrait/landscape
   checks (touch gestures, overlap, target sizes). Extend them with new UI.
 
@@ -35,7 +35,7 @@ first, then enhance for larger screens.
 - `src/store.ts` shared last-writer-wins state · `src/net.ts` Nostr transport
 - `src/rules.ts` pure table rules (GM, visibility, line of sight, turns) — unit-test here
 - `src/board.ts` 3D view and pointer input · `src/dice.ts` physics dice
-- `src/main.ts` UI wiring · `src/catalog.ts` blocks, props, minis (and their shelves)
+- `src/main.ts` where the app starts (device plumbing, then the lobby) · `src/catalog.ts` blocks, props, minis (and their shelves)
 - `src/kit.ts` loads the modelled pieces (`public/kit/*.glb`), built by the Blender scripts in `assets/blender`
 - `src/gen.ts` seeded scene generators: four ways of laying a scene out (wilderness, dungeon, cave, building) are code — pure, whole numbers only, return ordinary edits. Everything thematic is a *preset*, data (`public/gens/*.json`, listed in `index.json`; a theme may carry its own in `gens`): pieces, room kinds and their furnishing, names, slider labels, icon. `generate(opts, preset, …)` is handed its preset and never looks one up; `parsePreset(raw, known)` reads untrusted ones. Never name a piece in the engine — unit-test here (old seeds are pinned by hash)
 - `src/sound.ts` one Web Audio engine that plays *recipes*, data (`public/sounds/*.json` + `index.json` for soundscapes, `effects.json` for the dice clack, ping, emote stings; a theme may carry its own in `sounds`): noise layers, drones, timed patterns. No audio files are shipped; a recipe may name a recording (`file`), played only through `Sound.resolver` when the app sets one. `parseRecipe`/`parseEffect` clamp everything (untrusted). `SOUNDSCAPES` and `PRESETS` fill as the files load: `id in …` is how "known" is asked
@@ -53,11 +53,11 @@ first, then enhance for larger screens.
   (or their picture asked for with `packThumb`). What a piece is, is a kind: `registerPieceKind(kind, { parse, build, budget?, groups? })`. Write with `addPiece/removePiece/renamePack/removePack`
 - `src/standee.ts` the kinds `standee` (an upright picture; all of them share atlas pages and are drawn by ONE InstancedMesh a page — `standees`, synced
   by the board when the table changes; what the registry holds is an invisible, pickable card) and `flat` (a picture on the ground, own texture). `src/pixels.ts`: pure pixel work (flood-erase, crop, budgets)
-- `src/ui/` the chrome that is not the table, wired into `main.ts` by small hooks — new UI logic goes here, not into `main.ts`:
-  - `sheets.ts` sheet heights. Every `.sheet` has three (`data-h`: peek = its first row, half = as it opens, full = forms) and a grab handle that is a real button (`setSheetHeight(id, 'peek'|'half'|'full')`, `sheetHeight`, `cycleSheetHeight`). One sheet at a time; a sheet sits on top of the dock (`--dock`) and drops to peek when a finger lands on the table; `#hud[data-sheet]` hides what a sheet would cover. Drill down with `pushSheetPage(id, title, render)` (a page with Back in the same sheet), never a second sheet
-  - `library.ts` (pure: recents, favourites, search — unit-test here) and `hotbar.ts` (the Recent / Favourites shelves, the `#lib` sheet with search and a grid). Pieces are named by key (`b_grass`, `p_barrel`, `m_knight`) and looked up at draw time, never assumed to exist; long-press pins, but the star in the library is the tap path
-  - `prep.ts` Prep, the third mode: full-screen pages with a title bar and Back (button, Escape and the phone's back button share the history). Add a page with `registerPrepPage({ id, title, icon, order, hint, render(el, ctx), update?(el, ctx) })`; `prepPages.ts` has the Theme gallery and placeholders that a page with the same id replaces
-- `src/ui/display.ts` the table screen (`?ui=2&display=1#room=…`: a TV on the table; no lobby, no chrome, changes nothing, its own key `skd`). It sits in the seat `PARTY` (`src/rules.ts`): never any powers, sees what any player-owned mini sees. It says so in presence (`d` in `hi` → `Peer.disp`; `session.screens()`, not in `people()`). The GM's side is Table → People: the link with a QR code (`src/qr.ts`, pure) and "Show this on the table screen" / "Follow me" (live message `cam`, read with `readView` in `src/glide.ts`, taken up only from a GM and only by a screen: `board.flyTo`). Checked by `scripts/e2e2-display.mjs`
+- `src/ui/` the chrome, wired together by `src/app.ts` — new UI logic goes into a module here, never into `app.ts` (see "The chrome" below). Among it:
+  - `sheets.ts` the heights and grab handle of the two sheets the page still brings (`#sheet`, the character sheet, and `#rules`): peek, half, full (`setSheetHeight`, `pushSheetPage` for a page with Back inside one). Everything else the chrome opens is a drawer (`drawer.ts`)
+  - `library.ts` (pure: recents, favourites, search, what the hotbar shows — unit-test here). Pieces are named by key (`b_grass`, `p_barrel`, `m_knight`) and looked up at draw time, never assumed to exist. The library itself is `piecesSheet` in `buildSheets.ts` (one search over every shelf; the star pins, by tap); `hotbar.ts` is the slim row of pinned and recent pieces while a brush is in hand (`cottontale:favs2`, `cottontale:recent2`)
+  - `prep.ts` the full-screen pages for getting a table ready (reached from Table → Prepare): a title bar and Back (button, Escape and the phone's back button share the history). Add a page with `registerPrepPage({ id, title, icon, order, hint, render(el, ctx), update?(el, ctx) })`; `prepPages.ts` has the Theme gallery and placeholders that a page with the same id replaces
+- `src/ui/display.ts` the table screen (`?display=1#room=…`: a TV on the table; no lobby, no chrome, changes nothing, its own key `skd`). It sits in the seat `PARTY` (`src/rules.ts`): never any powers, sees what any player-owned mini sees. It says so in presence (`d` in `hi` → `Peer.disp`; `session.screens()`, not in `people()`). The GM's side is Table → People: the link with a QR code (`src/qr.ts`, pure) and "Show this on the table screen" / "Follow me" (live message `cam`, read with `readView` in `src/glide.ts`, taken up only from a GM and only by a screen: `board.flyTo`). Checked by `scripts/e2e-display.mjs`
 - `src/system.ts` game systems as data (pure, whole numbers only — unit-test in `src/system.test.ts`): the format and
   strict `parseSystem`, the expression language, dice notation (`planRoll` picks the physical dice, `readRoll` reads
   the landed faces), `derive` (sheet from what was entered + condition modifiers), triggers (`fire`), `authority`.
@@ -69,7 +69,7 @@ first, then enhance for larger screens.
   only in QuickJS-in-WebAssembly inside a worker — `src/scriptbox.ts` (the box and its limits; pure, unit-tested under
   node in `src/script.test.ts`), `src/script.worker.ts`, `src/script.ts` (the worker's keeper, budgets, and the
   per-device "Allow" for that exact set of scripts). Never `eval`/`new Function` them, never give the box a host
-  function beyond `roll` and `log`; all that comes out is edits for `parseEdits`. `main.ts` imports `./script` lazily,
+  function beyond `roll` and `log`; all that comes out is edits for `parseEdits`. `app.ts` imports `./script` lazily,
   and the worker and `.wasm` load only on the device that referees, on the first script due: keep it that way
   (e2e checks the request log). `public/systems/hard-knocks.json` is the example.
 - A mini stores only inputs and outcomes: `sv` (entered stats), `cn` (conditions), `fx` (ids of the last events applied
@@ -86,12 +86,11 @@ first, then enhance for larger screens.
 - Board-specific keys (`b:` `m:` `f:` `w:` `l:` `at:` `turn`) are scoped per board by the store;
   everything else is table-wide. Live messages carry the board id (`bd`).
 
-## The new chrome (the default) and the old one (`?ui=1`)
+## The chrome
 
-The chrome was rebuilt from scratch (`reports/Redesign plan.md` has the design; `reports/Mobile first VTT UX research.md` the reasons)
-and is what everyone gets. The chrome it replaced is the `play()` in `src/main.ts` with the `#hud` markup in `index.html`: it stays
-reachable with `?ui=1` only so that `scripts/e2e.mjs`, which drives it, keeps covering the engine underneath (sync, dice, packs,
-imports, themes, sounds, rules) until those checks are carried over. Do not add features to it.
+Everything around the table (`reports/Redesign plan.md` has the design; `reports/Mobile first VTT UX research.md` the reasons).
+`index.html` holds only the canvas, the icon set and the few elements the chrome does not build itself (`#hud`: the character sheet,
+the rules picker, the roll toast, the full-screen pages).
 
 - `src/session.ts` one seat at one table with no chrome: identity, store, net, board, sound, files, and everything a player
   or GM can do (dice, boards, fights, scenes…). It never touches the DOM; the chrome is told things through `SessionHooks`
@@ -101,35 +100,40 @@ imports, themes, sounds, rules) until those checks are carried over. Do not add 
   first, with a test (`dockFor.test.ts`). `src/ui/dock.ts` draws it, with the Undo / Redo pair; `src/ui/notice.ts` is the
   one fading line that replaces system messages in the log
 - `src/ui/drawer.ts` the one sheet of the new chrome: a slot opens a drawer, another slot swaps it, a touch on the table puts it away
-  (unless `stay`). What the slots open lives in `buildSheets.ts`, `playSheets.ts` and `tableSheet.ts`, each a function returning `DrawerOpts`;
-  `dock.ts` maps slot ids to them. Half height keeps the table ≥ 45% of the screen (e2e2 measures it); `full` is for lists and forms
+  (unless `stay`). A GM's tap on a wall or thing in Play offers to break it: the dock becomes Break and Done (`board.breakOffered`, `board.withdrawOffer`). What the slots open lives in `buildSheets.ts`, `playSheets.ts` and `tableSheet.ts`, each a function returning `DrawerOpts`;
+  `dock.ts` maps slot ids to them. Half height keeps the table ≥ 45% of the screen (`e2e-shell.mjs` measures it); `full` is for lists and forms
+- `src/ui/press.ts` a press is never drawn over: a redraw that is not the answer to a tap (the table changed, a peer said hello) goes through
+  `afterPress(el, draw)`, which waits while a pointer is down inside `el` and draws once after the click — replacing the button under a finger
+  loses the tap. `drawer.redraw()`, the character sheet, Prep's `refresh()` and the rules picker do; anything new that redraws itself on sync must too
 - `src/pick.ts` editing what is already placed, pure (move, turn, copy, remove a selection of store keys) — unit-test here.
   The board's `pick` tool is Build with nothing in hand: tap selects, a finger on the selection carries it, anything else is
   the camera. Select area (`board.pickArea`, armed from Make or More; `areaKeys`) lets one finger drag a rectangle: what stands in it
   is picked, and is then moved, turned about its middle (`turnAreaEdits`), copied a footprint over or removed as one step
-  (`node scripts/e2e2-area.mjs`). `board.write` is an undoable edit anyone may make to what is theirs; `board.commit` is the same for whoever may build
+  (`node scripts/e2e-area.mjs`). `board.write` is an undoable edit anyone may make to what is theirs; `board.commit` is the same for whoever may build
 - Fog by the room: with the fog tool a tap hides or reveals the whole room under the finger as one step of undo (`regions` in
   `src/rules.ts`: the floor of one level, bounded by walls of every kind, doorways too, and by blocks; null on open ground, where a
   tap is one column as before), a drag still paints columns. "As players" in its dock is `board.preview(on)`: only this device's view
   (fog solid, hidden minis gone, the players' line of sight), no brush edits while it is on, and it ends with the tool.
-  `node scripts/e2e2-fog.mjs` checks both
-  the camera. `board.write` is an undoable edit anyone may make to what is theirs; `board.commit` is the same for whoever may build
+  `node scripts/e2e-fog.mjs` checks both
 - Sitting down: `src/ui/lobby.ts` is the lobby (Start a table / Join a table / Back to your table; an invite link shows only name, colour, Join;
   the code and the relays are under Advanced) and calls `play(…, { started })`. Whoever *starts* a table that turns out to be new is its GM
   (`session.claimNew()`: after `session.synced`, no GM and an empty store — never a table that exists). `src/ui/firstRun.ts` draws the first-run
   drawers ("Start with…" for the GM of an empty board, "Pick your character" for a player without a figure; which is due is pure, `firstStep.ts`)
-  and offers the hints (`src/ui/hints.ts`: once per device, one at a time, sequencing pure). Checked by `node scripts/e2e2-lobby.mjs`
+  and offers the hints (`src/ui/hints.ts`: once per device, one at a time, sequencing pure). Checked by `node scripts/e2e-lobby.mjs`
 - Roles: `fullPowers` is the GM (and everyone at a table without one); `canBuild` adds everyone at a table whose GM set `set:free`. Build powers are
   the scene only (brushes, the pick tool, scenes, scatter: `session.build()`, the board's `build` flag); fog, hidden minis, secret rolls, line of
   sight, boards, Prep and other players' figures stay with `full()`. A figure a builder puts down is theirs (`o`). A player takes a figure the GM
   left to everyone (`o: '*'`) with `session.claim(id)`
-- Rules of the new chrome: no top bar; a new state swaps the dock's slots and never adds a row; no ring and no hidden
+- Rules of the chrome: no top bar; a new state swaps the dock's slots and never adds a row; no ring and no hidden
   gestures (long-press is only ever a shortcut); nothing is confirmed with a dialog — it is done, said in a notice, and Undo takes it back
-- `node scripts/e2e2.mjs` (after a build) checks it on phone viewports, including the screen budget: every dock state goes through its `layout()`
+- End-to-end checks are suites, `scripts/e2e-<name>.mjs`, sharing `scripts/e2e-lib.mjs` (servers, `join` through the lobby, touch, the files they import). `shell` is the dock and
+  drawers on phone viewports with the screen budget (every dock state goes through its `layout()`); `fight`, `fog`, `area`, `hotbar`, `search`, `lobby`, `display` are one feature each;
+  `table` (two players, GM tools), `rules` (systems, scripts, themes, boards, scatter), `phone` (touch on the table, the full-screen pages) and `files` (blobs, sounds, packs, models)
+  cover the engine through the chrome. A new feature gets its checks in the suite it belongs to, or a suite of its own
 
 ## Commands
 
-- `npm run dev` · `npm test` · `npm run build && npm run e2e` · `npm run e2e:new` (the new chrome; `npm run e2e` drives the old one behind `?ui=1`)
+- `npm run dev` · `npm test` · `npm run build && npm run e2e` (every suite; `npm run e2e -- shell fog` for some; they take over an hour together)
 - `npm run relay` — local in-memory relay (used by e2e)
 - `npm run blossom` — local in-memory Blossom file server (used by e2e; `MAX_SIZE`/`REJECT_MIME` make it picky)
 - `npm run thumbs` — re-render the library pictures (`public/ui/thumbs.webp`, indexed by `src/thumbs.json`) after the kit changes
