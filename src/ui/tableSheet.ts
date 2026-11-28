@@ -50,7 +50,8 @@ export function tableSheet(ctx: Ctx, prep: () => Prep | undefined, dock: (slot: 
           full && b.id !== active && btn('', () => s.bringEveryone(b.id), { icon: 'play', title: 'Bring everyone here' }),
           full && !!b.id && btn('', () => { asking = asking === b.id ? '' : b.id; drawer.redraw(); }, { icon: 'trash', title: 'Delete this board', on: asking === b.id }),
         ));
-        if (asking === b.id) body.append(h('div', { class: 'chips' }, btn(`Delete “${b.n}” and everything on it`, () => { asking = ''; s.deleteBoard(b.id); }, { cls: 'hurt' }), btn('Keep it', () => { asking = ''; drawer.redraw(); })));
+        // The first board's id is '', as is "nobody asked": it can never be deleted, so it never asks.
+        if (b.id && asking === b.id) body.append(h('div', { class: 'chips' }, btn(`Delete “${b.n}” and everything on it`, () => { asking = ''; s.deleteBoard(b.id); }, { cls: 'hurt' }), btn('Keep it', () => { asking = ''; drawer.redraw(); })));
       }
       if (full) body.append(h('div', { class: 'chips' }, btn('New board', () => s.newBoard(false), { icon: 'map' }), btn('Copy this one', () => s.newBoard(true), { icon: 'copy' })));
       // The Prep pages: theme, sound, pieces, rules
