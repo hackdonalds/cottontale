@@ -144,8 +144,9 @@ for (const [label, viewport] of [['portrait', { width: 360, height: 640 }], ['la
 
   // ---- Play: carrying a mini shows how far, and can be taken back ----
   const knight = await get('m:start-knight');
-  // The figures are modelled pieces that arrive a moment after the table: wait until a finger could find one,
-  // and until the camera has come to rest (a new scene is flown to, and the controls coast), or the finger lands where it was.
+  // The figures are modelled pieces that arrive a moment after the table, and every figure is built again whenever a pack
+  // of models arrives: wait until the scene's packs are all in and a finger could find one, and until the camera has come
+  // to rest (a new scene is flown to, and the controls coast). Otherwise the finger lands where the knight was.
   await p.waitForFunction(() => {
     const { board, store } = window.__ct, c = document.querySelector('#c'), v = store.get('m:start-knight');
     const s = board.ground.position.clone().set(v.x + 0.5, v.y + 0.4, v.z + 0.5).project(board.camera);
@@ -153,7 +154,7 @@ for (const [label, viewport] of [['portrait', { width: 360, height: 640 }], ['la
     window.__knightAt = pt;
     window.__still = last && Math.hypot(pt[0] - last[0], pt[1] - last[1]) < 0.5 && !board.glide ? (window.__still ?? 0) + 1 : 0;
     board.aim({ clientX: pt[0], clientY: pt[1] });
-    return board.pickMini() === 'start-knight' && window.__still >= 3;
+    return window.__ct.kitLoading() === 0 && board.pickMini() === 'start-knight' && window.__still >= 3;
   });
   const from = await at(knight.x + 0.5, knight.y + 0.4, knight.z + 0.5), to = await at(knight.x + 3.5, knight.y, knight.z + 2.5);
   await touch('touchStart', [from]);

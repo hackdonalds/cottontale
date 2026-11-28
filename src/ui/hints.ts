@@ -50,6 +50,8 @@ export function mountHints(notice: Notice, store: { get(k: string): string | nul
   function step(): void {
     timer = undefined;
     st = done(st);
+    // Something else has the line (what was just done says what to do next): the hint waits until it is free, never over it.
+    if (st.queue.length && notice.left > 0) { timer = setTimeout(step, notice.left + GAP); return; }
     const [now, hint] = next(st);
     st = now;
     if (!hint) return;

@@ -6,6 +6,7 @@ import './ui/shell.css';
 import { EMOTES } from './board';
 import { BLOCKS, MINIS, PROPS } from './catalog';
 import * as registry from './registry';
+import { kitLoading } from './kit';
 import { ls, startSession, type Session } from './session';
 import { armKey, watchLibrary, type Ctx } from './ui/buildSheets';
 import { showDisplay } from './ui/display';
@@ -135,5 +136,5 @@ export async function play(name: string, code: string, relays: string[], color: 
   ready = true;
   s.touch();
   redraw();
-  Object.assign(window, { __ct: { store: s.store, net: s.net, board: s.board, sound: s.sound, session: s, blobs: s.blobs, packs: s.packs, sounds: s.tableSounds, registry, catalog: { BLOCKS, PROPS, MINIS }, ui: { prep, drawer, log }, themeEd } });
+  Object.assign(window, { __ct: { store: s.store, net: s.net, board: s.board, sound: s.sound, session: s, blobs: s.blobs, packs: s.packs, sounds: s.tableSounds, registry, catalog: { BLOCKS, PROPS, MINIS }, ui: { prep, drawer, log }, themeEd, kitLoading } });
 }

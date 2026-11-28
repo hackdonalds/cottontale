@@ -239,6 +239,9 @@ let index: Record<string, string> = {};
 let atlases: string[] = [];
 const packs = new Map<string, Promise<void>>();
 const failed = new Set<string>();
+let loading = 0;
+/** How many packs are still on their way (for the checks: every figure is rebuilt when one arrives). */
+export const kitLoading = (): number => loading;
 let arrived: (pack: string) => void = () => {};
 /** Be told whenever a pack has finished loading (or failed), so waiting pieces can be stood up. */
 export function onKitPack(fn: (pack: string) => void): void { arrived = fn; }
@@ -246,6 +249,7 @@ export function onKitPack(fn: (pack: string) => void): void { arrived = fn; }
 function loadPack(name: string): Promise<void> {
   let job = packs.get(name);
   if (!job) {
+    loading++;
     // The loader and decoder come along only with the first pack, so they stay out of the first paint.
     job = Promise.all([import('three/examples/jsm/loaders/GLTFLoader.js'), import('three/examples/jsm/libs/meshopt_decoder.module.js')])
       .then(([{ GLTFLoader }, { MeshoptDecoder }]) => new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).loadAsync(`${dir}/${name}.glb`))
@@ -265,7 +269,7 @@ function loadPack(name: string): Promise<void> {
         }
       })
       .catch(() => { failed.add(name); }) // offline, or a broken pack: its pieces fall back to plain shapes
-      .then(() => arrived(name));
+      .then(() => { loading--; arrived(name); });
     packs.set(name, job);
   }
   return job;
