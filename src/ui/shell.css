@@ -7,7 +7,7 @@
 
 /* ---- the dock: one row, at most six slots, never a second row ---- */
 .dock { position: absolute; left: 0; right: 0; bottom: 0; height: calc(var(--dock) + var(--sb)); padding: 0 var(--sr) var(--sb) var(--sl); display: grid; grid-template-columns: repeat(var(--n, 6), minmax(0, 1fr)); background: #241b16; border-top: 1px solid #120d0a; box-shadow: inset 0 1px 0 rgba(255, 226, 190, .12); }
-.dock .slot { min-width: 0; min-height: var(--dock); padding: 4px 2px 3px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; background: none; box-shadow: none; border: 0; border-radius: 0; font-size: 11px; line-height: 1.1; color: #e9dccb; }
+.dock .slot { min-width: 0; min-height: calc(var(--dock) - 1px); /* the dock's top line is inside its height */ padding: 4px 2px 3px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; background: none; box-shadow: none; border: 0; border-radius: 0; font-size: 11px; line-height: 1.1; color: #e9dccb; }
 .dock .slot svg, .undo svg { width: 24px; height: 24px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
 .dock .slot span { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .dock .slot:active { background: rgba(255, 226, 190, .14); transform: none; }
