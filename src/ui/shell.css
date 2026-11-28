@@ -107,6 +107,8 @@
 @media (orientation: landscape) and (max-height: 520px) {
   .dock[data-state="tool"] { border-left-color: var(--acc); }
   .dock .slot[data-n]::after { top: 4px; }
+  /* The sheets kept from the old chrome (the character sheet) stand beside the rail, as a drawer does: never under it. */
+  #hud:has(~ #app) .sheet { right: calc(var(--dock) + var(--sr) + 8px); top: calc(8px + var(--st)); bottom: calc(8px + var(--sb)); }
   /* Sideways, the drawer is a panel beside the rail: the short axis stays the table's. */
   .drawer, .drawer[data-h="full"] { left: auto; top: 0; bottom: var(--kb); right: calc(var(--dock) + var(--sr)); width: min(280px, 44%); max-height: none; border-radius: 14px 0 0 14px; border-top: 0; border-left: 1px solid #120d0a; padding: var(--st) 8px var(--sb); }
   .turn { bottom: calc(6px + var(--sb)); max-width: 44%; }
