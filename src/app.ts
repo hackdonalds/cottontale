@@ -129,5 +129,5 @@ export async function play(name: string, code: string, relays: string[], color: 
   ready = true;
   s.touch();
   redraw();
-  Object.assign(window, { __ct: { store: s.store, net: s.net, board: s.board, sound: s.sound, session: s, blobs: s.blobs, packs: s.packs, sounds: s.tableSounds, registry, catalog: { BLOCKS, PROPS, MINIS }, ui: { prep, drawer }, themeEd } });
+  Object.assign(window, { __ct: { store: s.store, net: s.net, board: s.board, sound: s.sound, session: s, blobs: s.blobs, packs: s.packs, sounds: s.tableSounds, registry, catalog: { BLOCKS, PROPS, MINIS }, ui: { prep, drawer, log }, themeEd } });
 }
