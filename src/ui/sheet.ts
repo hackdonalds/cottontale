@@ -447,8 +447,8 @@ export function mountSystem(host: SheetHost): SystemUI {
     if (sys !== shown) {
       shown = sys;
       document.body.classList.toggle('sys', !!sys);
-      // The tray offers the dice the game uses.
-      for (const b of $('dice').querySelectorAll<HTMLButtonElement>('[data-d]')) b.hidden = !!sys && !sys.dice.includes(+b.dataset.d!);
+      // The tray offers the dice the game uses (the old chrome's tray: the new chrome has none in the page).
+      for (const b of $('dice')?.querySelectorAll<HTMLButtonElement>('[data-d]') ?? []) b.hidden = !!sys && !sys.dice.includes(+b.dataset.d!);
       board.refresh(); // bars and marks over the pieces follow the rules
       if (!sys && sheetOpen()) host.openSheet(null);
       host.say(`<span class="sys">${sys ? `Rules: ${esc(sys.name)}.` : 'No rules in use.'}</span>`);
