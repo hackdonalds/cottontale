@@ -5,17 +5,18 @@
 // up during play (`stay`).
 
 import { h, ico } from './dom';
+import { afterPress } from './press';
 
 export interface DrawerOpts {
   title: string;
-  /** Draw the content. Called again by `redraw()`; never while someone is typing in it. */
+  /** Draw the content. Called again by `redraw()`; never while someone is typing in it, or pressing something in it. */
   render(body: HTMLElement): void;
   height?: 'half' | 'full';
   /** Keep it up when the table is touched (a fight tracker, the quick board). */
   stay?: boolean;
   closed?(): void;
 }
-export interface Drawer { open(id: string, opts: DrawerOpts): void; close(): void; toggle(id: string, opts: DrawerOpts): void; redraw(): void; readonly id: string | null; el: HTMLElement }
+export interface Drawer { open(id: string, opts: DrawerOpts): void; close(): void; toggle(id: string, opts: DrawerOpts): void; /** Draw the content again. `now`: even under a finger (what the finger did is why). */ redraw(now?: boolean): void; readonly id: string | null; el: HTMLElement }
 
 export function mountDrawer(root: HTMLElement, changed: () => void): Drawer {
   const title = h('b', { class: 'grow' }), body = h('div', { class: 'body' });
@@ -23,6 +24,7 @@ export function mountDrawer(root: HTMLElement, changed: () => void): Drawer {
   root.append(el);
   let cur: (DrawerOpts & { id: string }) | null = null;
   const draw = () => { if (cur) { body.replaceChildren(); cur.render(body); } };
+  const again = () => { if (cur && !(document.activeElement instanceof HTMLInputElement && el.contains(document.activeElement))) { const top = body.scrollTop; draw(); body.scrollTop = top; } };
   const api: Drawer = {
     el,
     get id() { return cur?.id ?? null; },
@@ -49,8 +51,8 @@ export function mountDrawer(root: HTMLElement, changed: () => void): Drawer {
       changed();
     },
     toggle(id, opts) { if (cur?.id === id) api.close(); else api.open(id, opts); },
-    // What is being typed is never drawn over.
-    redraw() { if (cur && !(document.activeElement instanceof HTMLInputElement && el.contains(document.activeElement))) { const top = body.scrollTop; draw(); body.scrollTop = top; } },
+    // What is being typed is never drawn over, and neither is a press (src/ui/press.ts): the redraw waits for the click.
+    redraw(now = false) { if (now) again(); else afterPress(body, again); },
   };
   document.getElementById('c')?.addEventListener('pointerdown', () => { if (cur && !cur.stay) api.close(); }, { capture: true, passive: true });
   addEventListener('keydown', (e) => { if (e.key === 'Escape' && cur) api.close(); });

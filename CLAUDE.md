@@ -102,6 +102,9 @@ the rules picker, the roll toast, the full-screen pages).
 - `src/ui/drawer.ts` the one sheet of the new chrome: a slot opens a drawer, another slot swaps it, a touch on the table puts it away
   (unless `stay`). A GM's tap on a wall or thing in Play offers to break it: the dock becomes Break and Done (`board.breakOffered`, `board.withdrawOffer`). What the slots open lives in `buildSheets.ts`, `playSheets.ts` and `tableSheet.ts`, each a function returning `DrawerOpts`;
   `dock.ts` maps slot ids to them. Half height keeps the table ≥ 45% of the screen (`e2e-shell.mjs` measures it); `full` is for lists and forms
+- `src/ui/press.ts` a press is never drawn over: a redraw that is not the answer to a tap (the table changed, a peer said hello) goes through
+  `afterPress(el, draw)`, which waits while a pointer is down inside `el` and draws once after the click — replacing the button under a finger
+  loses the tap. `drawer.redraw()`, the character sheet, Prep's `refresh()` and the rules picker do; anything new that redraws itself on sync must too
 - `src/pick.ts` editing what is already placed, pure (move, turn, copy, remove a selection of store keys) — unit-test here.
   The board's `pick` tool is Build with nothing in hand: tap selects, a finger on the selection carries it, anything else is
   the camera. Select area (`board.pickArea`, armed from Make or More; `areaKeys`) lets one finger drag a rectangle: what stands in it

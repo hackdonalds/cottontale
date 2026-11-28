@@ -128,7 +128,7 @@ export function fightSheet(ctx: Ctx): DrawerOpts {
         const grip = h('button', { type: 'button', class: `grip${armed ? ' on' : ''}`, html: GRIP, title: `Move ${nameOf(m.v)} in the order`, 'aria-label': `Move ${nameOf(m.v)} in the order: drag, or tap for Move up and Move down`, 'aria-pressed': String(armed), onclick: () => { moving = armed ? null : m.id; drawer.redraw(); } });
         dragHandle(grip, el, () => [...body.querySelectorAll<HTMLElement>('.fighter:not(.out)')], body, {
           start: () => { held = [...body.childNodes]; },
-          end: (to) => { held = null; if (to !== null) moveTo(m.id, to); else drawer.redraw(); },
+          end: (to) => { held = null; if (to !== null && s.full()) board.commit(moveInOrder(store, m.id, to)); drawer.redraw(true); }, // at once: the finger is only just up, and this is what it did
         });
         // Tapped, the grip trades the number and the eye for the two steps: the row never grows.
         if (armed) el.append(grip, who, btn('', () => moveTo(m.id, at - 1), { icon: 'up', cls: 'step', title: 'Move up', disabled: at === 0 }), btn('', () => moveTo(m.id, at + 1), { icon: 'down', cls: 'step', title: 'Move down', disabled: at === f.order.length - 1 }));

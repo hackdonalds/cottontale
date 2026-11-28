@@ -54,15 +54,25 @@ const leavePrep = async (page) => {
 };
 const pickRules = (page, name) => page.click(`#prepBody button:has(b:text-is("${name}"))`);
 /**
- * Put a condition on the figure (or take it off) from the open sheet. The sheet is drawn again whenever the
- * table settles (a change, or a peer saying hello), and a press that straddles a redraw is lost: so look, and press again.
+ * A button pressed while the chrome is told the table changed (as a peer's hello does every few seconds), and let go
+ * only after: the redraw must not take the button from under the press, or no click follows and the tap is lost.
+ * (With the mouse: a finger's click goes to whatever is under it when it lifts, a mouse's only to what it pressed.)
  */
+const pressAcross = async (page, h, selector) => {
+  const el = page.locator(selector);
+  await el.scrollIntoViewIfNeeded();
+  const box = await el.boundingBox();
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await page.mouse.down();
+  await page.evaluate(() => window.__ct.session.touch());
+  await page.waitForTimeout(150 * SLOW);
+  await page.mouse.up();
+  await h.settle();
+};
+/** Put a condition on the figure (or take it off) from the open sheet. */
 const setCond = async (page, cond, on = true) => {
-  for (let i = 0; i < 4; i++) {
-    await page.click(`#sheet [data-cond="${cond}"]`);
-    if (await ok(page, ([id, c, on]) => !!window.__ct.store.get(`m:${id}`).cn?.includes(c) === on, [HERO, cond, on], 2500)) return true;
-  }
-  return false;
+  await page.click(`#sheet [data-cond="${cond}"]`);
+  return ok(page, ([id, c, on]) => !!window.__ct.store.get(`m:${id}`).cn?.includes(c) === on, [HERO, cond, on]);
 };
 const closeDrawer = (page) => page.evaluate(() => window.__ct.ui.drawer.close());
 const drawerButton = (page, text) => page.click(`#app .drawer button:text-is("${text}")`);
@@ -136,7 +146,8 @@ await section('systems', async () => {
     && await a.evaluate(() => document.querySelector('#sheet').classList.contains('closed') && !document.body.classList.contains('sys')), `with no system on the table there is no sheet anywhere (GM, figure selected: ${await A.slots()}; player: ${await B.slots()})`);
   await A.slot('done');
   await openPage(a, A, 'Rules');
-  await pickRules(a, 'Lantern d20');
+  await pressAcross(a, A, '#prepBody button:has(b:text-is("Lantern d20"))');
+  assert(await ok(a, () => window.__ct.session.system()?.id === 'lantern-d20', null, 5000), 'a press on the Rules page that the page is drawn again under still picks');
   assert(await ok(b, () => window.__ct.session.system()?.id === 'lantern-d20' && document.body.classList.contains('sys')), 'the GM picks a system on the Rules page and it reaches the player');
   assert(await ok(a, () => document.querySelector('#prepBody button.on b')?.textContent === 'Lantern d20') && await hears(a, /Rules: Lantern d20\./) && await hears(b, /Rules: Lantern d20\./),
     'the page marks the system in use, and the log tells both tables which rules are played');
@@ -144,6 +155,9 @@ await section('systems', async () => {
   await A.slot('dice');
   const tray = await a.evaluate(() => [...document.querySelectorAll('#app .drawer .dice button')].map((x) => x.textContent).filter(Boolean).join());
   assert(tray === 'd4,d6,d8,d10,d12,d20,d100', `the dice tray offers the dice the game uses (${tray})`);
+  await pressAcross(a, A, '#app .drawer .dice button:text-is("d20")');
+  assert(await ok(a, () => window.__ct.board.hand.join() === 'd20', null, 5000), 'a press in a drawer that the drawer is drawn again under still acts');
+  await a.evaluate(() => window.__ct.session.dice.empty());
   await closeDrawer(a);
 
   // The player opens the sheet of the piece they were handed, changes a stat, and rolls it.
@@ -171,7 +185,9 @@ await section('systems', async () => {
   // A condition the GM puts on the piece shows for the player: on the piece, and in how they roll.
   assert(await tapMini(a, A) && await A.slots() === 'hp,conditions,hide,sheet,more,done', `the GM's dock for a figure has six slots with rules in play (${await A.slots()})`);
   await A.slot('conditions');
-  const poisoned = await setCond(a, 'poisoned');
+  await pressAcross(a, A, '#sheet [data-cond="poisoned"]');
+  const poisoned = await ok(a, (id) => !!window.__ct.store.get(`m:${id}`).cn?.includes('poisoned'), HERO, 5000);
+  assert(poisoned, 'a press on the sheet that the sheet is drawn again under still acts');
   const marked = await ok(b, (id) => window.__ct.store.get(`m:${id}`).cn?.includes('poisoned') && window.__ct.board.minis.get(id).sig.includes('🤢')
     && /2d20kl1\+3/.test(document.querySelector('#sheet [data-roll="str"]').textContent) && document.querySelector('#sheet [data-cond="poisoned"]').classList.contains('on'), HERO);
   assert(poisoned && marked, `a condition applied by the GM from the dock marks the piece for the player and changes their rolls${marked ? '' : ` ${JSON.stringify(await b.evaluate((id) => ({ v: window.__ct.store.get(`m:${id}`), sig: window.__ct.board.minis.get(id).sig, closed: document.querySelector('#sheet').classList.contains('closed'), roll: document.querySelector('#sheet [data-roll="str"]')?.textContent, on: document.querySelector('#sheet [data-cond="poisoned"]')?.className, focus: document.activeElement?.outerHTML.slice(0, 120) }), HERO))} GM: ${JSON.stringify(await a.evaluate(() => ({ closed: document.querySelector('#sheet').classList.contains('closed'), on: document.querySelector('#sheet [data-cond="poisoned"]')?.className })))}`}`);
