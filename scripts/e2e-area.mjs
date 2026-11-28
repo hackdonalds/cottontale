@@ -4,6 +4,7 @@
 // selected: Move, Turn, Duplicate and Delete then work on all of it, each as one step of undo.
 import { spawn } from 'node:child_process';
 import { createRequire } from 'node:module';
+import { launch } from './e2e-lib.mjs';
 
 const require = createRequire(import.meta.url);
 let pw, channel;
@@ -26,7 +27,7 @@ for (let i = 0; i < 120; i++) {
 }
 await new Promise((r) => setTimeout(r, 1000));
 
-const browser = await chromium.launch({ channel, args: ['--use-gl=swiftshader', '--enable-unsafe-swiftshader'] });
+const browser = await launch(); // (scripts/e2e-lib.mjs: software WebGL, and windows with room for the screen)
 const SHOTS = process.env.E2E_SHOTS; // a folder: keep a picture of each state
 
 async function join(name, room, viewport) {

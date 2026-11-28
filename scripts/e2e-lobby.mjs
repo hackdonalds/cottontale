@@ -4,6 +4,7 @@
 // pick a theme and get a scene, invite a player who picks a character, and let everyone build.
 import { spawn } from 'node:child_process';
 import { createRequire } from 'node:module';
+import { launch } from './e2e-lib.mjs';
 
 const require = createRequire(import.meta.url);
 let pw, channel;
@@ -26,7 +27,7 @@ for (let i = 0; i < 120; i++) {
 }
 await new Promise((r) => setTimeout(r, 1000));
 
-const browser = await chromium.launch({ channel, args: ['--use-gl=swiftshader', '--enable-unsafe-swiftshader'] });
+const browser = await launch(); // (scripts/e2e-lib.mjs: software WebGL, and windows with room for the screen)
 const SHOTS = process.env.E2E_SHOTS; // a folder: keep a picture of each state
 const BASE = `http://localhost:${PORT}/`, RELAYS = `relays=ws://localhost:${RELAY}`;
 
@@ -34,6 +35,9 @@ const BASE = `http://localhost:${PORT}/`, RELAYS = `relays=ws://localhost:${RELA
 async function device(viewport) {
   const ctx = await browser.newContext({ ...devices['iPhone 13'], viewport });
   await ctx.grantPermissions(['clipboard-read', 'clipboard-write']).catch(() => {});
+  // Where the browser has a share sheet (an iPhone does, and so does Chrome on a Mac), what is handed to it is kept
+  // instead of opening one: nobody is there to close it.
+  await ctx.addInitScript(() => { if (navigator.share) Object.defineProperty(navigator, 'share', { configurable: true, value: async (data) => { window.__shared = data; } }); });
   return ctx;
 }
 async function open(ctx, name, url) {
@@ -101,7 +105,10 @@ for (const [label, viewport] of [['portrait', { width: 360, height: 640 }], ['la
   assert(!/nostr|relay|encrypt|key\b/i.test(first.text), 'the first screen speaks plainly: no relays, keys or encryption');
   assert(!first.scrolls, 'and it fits without scrolling');
   await fits(p, 'home');
-  await p.evaluate((kb) => { document.documentElement.style.setProperty('--kb', `${kb}px`); document.querySelector('#name').focus(); }, label === 'portrait' ? 280 : 170);
+  // Focus first: the page reads the keyboard's height off the visual viewport when it changes, and a headless browser has no keyboard.
+  await p.evaluate(() => document.querySelector('#name').focus());
+  await settle(p);
+  await p.evaluate((kb) => document.documentElement.style.setProperty('--kb', `${kb}px`), label === 'portrait' ? 280 : 170);
   await settle(p);
   await fits(p, 'home with the keyboard up', label === 'portrait' ? 280 : 170);
   await p.evaluate(() => { document.documentElement.style.setProperty('--kb', '0px'); document.activeElement.blur(); });
@@ -162,7 +169,9 @@ for (const [label, viewport] of [['portrait', { width: 360, height: 640 }], ['la
   // Invite players: the link goes to the share sheet, or to the clipboard with a word about it.
   await p.tap('#app .drawer .chips >> text=Invite players');
   const invite = await p.evaluate(() => window.__ct.session.invite);
-  assert(invite.includes(`room=${encodeURIComponent(code)}`) && await noticed(p, 'nvite link copied'), 'Invite players copies the link and says so');
+  const sheet = await p.evaluate(() => !!navigator.share), shared = sheet && await p.waitForFunction(() => window.__shared?.url, null, { timeout: 8000 * SLOW }).then((h) => h.jsonValue(), () => null);
+  assert(invite.includes(`room=${encodeURIComponent(code)}`) && (sheet ? shared === invite : await noticed(p, 'nvite link copied')),
+    `Invite players hands the link to the share sheet, or copies it and says so (${sheet ? `share sheet: ${shared === invite}` : 'clipboard'})`);
   await p.tap('#app .drawer >> text=Keep it');
   await settle(p);
   assert(await p.evaluate(() => document.querySelector('#app .drawer').hidden), 'Keep it puts the step away');

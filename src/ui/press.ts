@@ -29,7 +29,9 @@ export function watchPress(el: HTMLElement): Press {
   };
   addEventListener('pointerup', up, { capture: true, passive: true });
   addEventListener('pointercancel', up, { capture: true, passive: true });
-  addEventListener('click', () => { if (down) { clearTimeout(timer); timer = setTimeout(flush); } }); // after the button's own handler
+  // The click of a tap: the button's own handler has run (the window is the last stop on its way up), so the held redraw
+  // runs now, in the same task. A timer here would let a busy page show what the tap changed only some time after it.
+  addEventListener('click', () => { if (down) flush(); });
   return {
     get down() { return down; },
     after(fn) { if (down) due = fn; else fn(); },

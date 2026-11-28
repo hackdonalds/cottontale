@@ -17,6 +17,28 @@ export const SHOTS = process.env.E2E_SHOTS;
 export const PHONE = { portrait: { width: 360, height: 640 }, landscape: { width: 640, height: 360 } };
 
 /**
+ * The browser, with software WebGL. A page's real window can be smaller than the screen it emulates (the first one
+ * is 500×640, less than a phone held upright once the frame is taken off), and a touch below its edge goes nowhere:
+ * a swipe there scrolls nothing. So every page gets a window with room for any screen the checks emulate.
+ */
+export async function launch() {
+  const browser = await chromium.launch({ channel, args: ['--use-gl=swiftshader', '--enable-unsafe-swiftshader'] });
+  const newContext = browser.newContext.bind(browser);
+  browser.newContext = async (opts) => {
+    const ctx = await newContext(opts), newPage = ctx.newPage.bind(ctx);
+    ctx.newPage = async () => {
+      const page = await newPage(), cdp = await ctx.newCDPSession(page);
+      const { windowId } = await cdp.send('Browser.getWindowForTarget');
+      await cdp.send('Browser.setWindowBounds', { windowId, bounds: { width: 1400, height: 1000 } });
+      await cdp.detach();
+      return page;
+    };
+    return ctx;
+  };
+  return browser;
+}
+
+/**
  * Start the servers and a browser. `port` is this script's default (each script has its own, so
  * two can run at once from different checkouts); `blossom: true` also starts the picky file server.
  */
@@ -37,7 +59,7 @@ export async function start({ port, blossom = false, blossomEnv = { MAX_SIZE: '2
     await new Promise((r) => setTimeout(r, 500));
   }
   await new Promise((r) => setTimeout(r, 1000));
-  const browser = await chromium.launch({ channel, args: ['--use-gl=swiftshader', '--enable-unsafe-swiftshader'] });
+  const browser = await launch();
   /** The link to a table. `query` is for `display=1` and the like. */
   const url = (room, query = '') => `http://localhost:${PORT}/${query ? `?${query}` : ''}#room=${room}&relays=ws://localhost:${RELAY}`;
   /**

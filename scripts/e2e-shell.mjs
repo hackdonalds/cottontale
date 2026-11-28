@@ -4,6 +4,7 @@
 // new chrome takes over. Every state the dock can be in goes through `layout()`.
 import { spawn } from 'node:child_process';
 import { createRequire } from 'node:module';
+import { launch } from './e2e-lib.mjs';
 
 const require = createRequire(import.meta.url);
 let pw, channel;
@@ -26,7 +27,7 @@ for (let i = 0; i < 120; i++) {
 }
 await new Promise((r) => setTimeout(r, 1000));
 
-const browser = await chromium.launch({ channel, args: ['--use-gl=swiftshader', '--enable-unsafe-swiftshader'] });
+const browser = await launch(); // (scripts/e2e-lib.mjs: software WebGL, and windows with room for the screen)
 const SHOTS = process.env.E2E_SHOTS; // a folder: keep a picture of each state
 
 async function join(name, room, viewport) {
@@ -143,17 +144,22 @@ for (const [label, viewport] of [['portrait', { width: 360, height: 640 }], ['la
 
   // ---- Play: carrying a mini shows how far, and can be taken back ----
   const knight = await get('m:start-knight');
-  // The figures are modelled pieces that arrive a moment after the table: wait until a finger could find one.
+  // The figures are modelled pieces that arrive a moment after the table: wait until a finger could find one,
+  // and until the camera has come to rest (a new scene is flown to, and the controls coast), or the finger lands where it was.
   await p.waitForFunction(() => {
     const { board, store } = window.__ct, c = document.querySelector('#c'), v = store.get('m:start-knight');
     const s = board.ground.position.clone().set(v.x + 0.5, v.y + 0.4, v.z + 0.5).project(board.camera);
-    board.aim({ clientX: ((s.x + 1) / 2) * c.clientWidth, clientY: ((1 - s.y) / 2) * c.clientHeight });
-    return board.pickMini() === 'start-knight';
+    const pt = [((s.x + 1) / 2) * c.clientWidth, ((1 - s.y) / 2) * c.clientHeight], last = window.__knightAt;
+    window.__knightAt = pt;
+    window.__still = last && Math.hypot(pt[0] - last[0], pt[1] - last[1]) < 0.5 && !board.glide ? (window.__still ?? 0) + 1 : 0;
+    board.aim({ clientX: pt[0], clientY: pt[1] });
+    return board.pickMini() === 'start-knight' && window.__still >= 3;
   });
   const from = await at(knight.x + 0.5, knight.y + 0.4, knight.z + 0.5), to = await at(knight.x + 3.5, knight.y, knight.z + 2.5);
   await touch('touchStart', [from]);
   for (let i = 1; i <= 10; i++) { await touch('touchMove', [[from[0] + ((to[0] - from[0]) * i) / 10, from[1] + ((to[1] - from[1]) * i) / 10 + 44]]); await p.waitForTimeout(16); }
-  assert(await p.evaluate(() => window.__ct.board.rulers.has('drag')), 'a carried mini shows its distance while it is in the air');
+  // (The finger is still down. Moves reach the page with its frames, and a software-drawn frame can take a while: wait for the ruler.)
+  assert(await p.waitForFunction(() => window.__ct.board.rulers.has('drag'), null, { timeout: 8000 * SLOW }).then(() => true, () => false), 'a carried mini shows its distance while it is in the air');
   await touch('touchEnd', []);
   await settle(300);
   const moved = await get('m:start-knight'), after = await st();
