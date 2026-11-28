@@ -12,9 +12,9 @@ import type { Board } from '../board';
 import { MINIS } from '../catalog';
 import { results, rollValues, type Kind, type Throw } from '../dice';
 import type { Msg, Net } from '../net';
+import { heldWhilePressed } from './press';
 import { canControl, eyesOf, fullPowers, gms, miniShown, pid, type MiniVal, type Turn } from '../rules';
 import type { Store } from '../store';
-import { afterPress } from './press';
 import {
   authority, derive, evalExpr, face, fire, modeFor, parseDice, parseEdits, parseIndex, parseSystem, planRoll, readRoll, runEdits,
   scopeOf, scriptCtx, setCond, setStat,
@@ -85,10 +85,6 @@ let offer: SystemRef[] | null = null;
  * look; only the GM (or anyone, in free play) may change it.
  */
 export function renderSystemPicker(el: HTMLElement): void {
-  if (!H) return;
-  afterPress(el, () => drawSystemPicker(el), el); // not under a finger: the tap would be lost
-}
-function drawSystemPicker(el: HTMLElement): void {
   if (!H) return;
   const { store, me } = H, may = fullPowers(store, me), cur = current();
   el.innerHTML = '';
@@ -436,8 +432,6 @@ export function mountSystem(host: SheetHost): SystemUI {
   }
   const fieldName = (sys: System, id: string) => sys.sections.flatMap((s) => s.fields).find((f) => f.id === id)?.name ?? id;
 
-  const followSheet = () => { if (sheetOpen()) renderSheet(); };
-
   function open(id?: string | null): void {
     sheetFor = id ?? board.selected ?? myCharacter();
     picked = null;
@@ -449,6 +443,9 @@ export function mountSystem(host: SheetHost): SystemUI {
   // ---- following the table ----
 
   let shown: System | null | undefined;
+  // A sync redraws the sheet and the picker, but never from under a finger that is pressing one of their buttons.
+  const sheetLater = heldWhilePressed($('sheet'), () => { if (sheetOpen()) renderSheet(); });
+  const rulesLater = heldWhilePressed($('rules'), () => { if (!$('rules').classList.contains('closed')) renderSystemPicker($('rulesList')); });
   function refresh(): void {
     const sys = current();
     if (sys !== shown) {
@@ -458,8 +455,8 @@ export function mountSystem(host: SheetHost): SystemUI {
       if (!sys && sheetOpen()) host.openSheet(null);
       host.say(`<span class="sys">${sys ? `Rules: ${esc(sys.name)}.` : 'No rules in use.'}</span>`);
     }
-    if (sheetOpen()) afterPress($('sheetBody'), followSheet); // the table changed: not under a finger, the tap would be lost
-    if (!$('rules').classList.contains('closed')) renderSystemPicker($('rulesList'));
+    if (sheetOpen()) sheetLater();
+    if (!$('rules').classList.contains('closed')) rulesLater();
   }
   shown = current() ? undefined : null; // joining a table that has rules announces them; one without stays quiet
 

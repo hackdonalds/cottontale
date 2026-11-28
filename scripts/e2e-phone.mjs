@@ -5,7 +5,7 @@
 // what a finger does to the table (place, paint, walls, rooms, scatter, the land, measuring, pings,
 // shots, shoves, blasts, breaking, dice, shaking, the boulder, the camera) and the pages a phone
 // reaches (Prep: Theme and its editor, Sound, Rules and the character sheet, Import, Packs, models).
-// The dock, the drawers and the library have their own suites (scripts/e2e2*.mjs); here every state
+// The dock, the drawers and the library have their own suites (scripts/e2e-shell.mjs and others); here every state
 // that is opened still goes through `layout()`.
 import { STATUE, TOKEN, chooseFile, count, cutAlpha, get, hands, phone, PHONE, SLOW, start, wavFile } from './e2e-lib.mjs';
 

@@ -161,7 +161,7 @@ await section('systems', async () => {
   await closeDrawer(a);
 
   // The player opens the sheet of the piece they were handed, changes a stat, and rolls it.
-  assert(await tapMini(b, B) && await B.slots() === 'hp,conditions,sheet,more,done', `a system adds Conditions and Sheet to the dock of a selected figure (${await B.slots()})`);
+  assert(await tapMini(b, B) && await ok(b, () => [...document.querySelectorAll('#app .dock .slot')].map((x) => x.dataset.slot).join() === 'hp,conditions,sheet,more,done'), `a system adds Conditions and Sheet to the dock of a selected figure (${await B.slots()})`);
   await B.slot('sheet');
   await b.fill('#sheet [data-stat="str"]', '16');
   await b.press('#sheet [data-stat="str"]', 'Tab');
@@ -696,7 +696,7 @@ await section('pieces', async () => {
   assert(await ok(a, () => window.__ct.board.brush === 'ada:keg' && window.__ct.session.armed() && !window.__ct.ui.drawer.id) && (await A.slots()).startsWith('hand,'), 'a tap takes a pack\'s piece in hand like any other');
   await a.evaluate(() => window.__ct.registry.unregisterPack('ada'));
   assert(await ok(a, standins) && await ok(b, standins), 'a pack that leaves leaves stand-ins on the board');
-  assert(await ok(a, () => !window.__ct.board.brush.includes(':') || !window.__ct.session.armed()) && await ok(a, () => !window.__ct.session.armed()) && await A.slots() === 'play,pieces,make,shape,erase,table', `and takes its piece out of the hand: the dock is Build's own again (${await A.slots()})`);
+  assert(await ok(a, () => !window.__ct.board.brush.includes(':') || !window.__ct.session.armed()) && await ok(a, () => !window.__ct.session.armed()) && await ok(a, () => [...document.querySelectorAll('#app .dock .slot')].map((x) => x.dataset.slot).join() === 'play,pieces,make,shape,erase,table'), `and takes its piece out of the hand: the dock is Build's own again (${await A.slots()})`);
   await A.slot('pieces');
   lib = await library();
   assert(!lib.Space && !Object.values(lib).some((keys) => keys.some((k) => k.includes('ada:'))) && lib.Ground?.length > 0, 'and off the shelves');

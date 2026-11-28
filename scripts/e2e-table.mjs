@@ -65,6 +65,17 @@ await open(b, 'table');
 const people = await b.evaluate(() => [...document.querySelectorAll('.drawer .person')].map((p) => p.textContent).sort().join('|'));
 assert(people === 'Ada|Bo (you)', `Table lists who is here (${people})`);
 await rest(b);
+// A press that straddles a sync still clicks: the drawer is not drawn again from under the button.
+await open(b, 'quick');
+const night = await b.locator('.drawer button:text-is("Night")').boundingBox();
+await b.mouse.move(night.x + night.width / 2, night.y + night.height / 2);
+await b.mouse.down();
+await b.evaluate(() => window.__ct.session.touch());
+await B.settle(200);
+await b.mouse.up();
+assert(await ok(a, () => window.__ct.store.get('at:sky') === 'night'), 'a button pressed while the table syncs still does its job');
+await b.evaluate(() => window.__ct.store.set('at:sky', null));
+await rest(b);
 
 // ---- build by clicking the table, then stack a block on top of it ----
 await a.evaluate(() => window.__ct.session.arm('grass'));
@@ -81,6 +92,11 @@ await a.click('#app .undo [data-u="undo"]');
 assert(await ok(b, () => [...window.__ct.store.keys('b:')].length === 1), 'Undo takes the last block off the other player\'s table too');
 await a.click('#app .undo [data-u="redo"]');
 assert(await ok(b, () => [...window.__ct.store.keys('b:')].length === 2), 'and Redo puts it back');
+// At a keyboard, Ctrl+Z and Ctrl+Shift+Z do the same.
+await a.keyboard.press('Control+z');
+const keyUndo = await ok(b, () => [...window.__ct.store.keys('b:')].length === 1);
+await a.keyboard.press('Control+Shift+z');
+assert(keyUndo && await ok(b, () => [...window.__ct.store.keys('b:')].length === 2), 'Ctrl+Z undoes and Ctrl+Shift+Z redoes');
 
 // ---- place a mini and drag it ----
 await a.evaluate(() => window.__ct.session.armMini('knight'));

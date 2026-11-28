@@ -10,8 +10,8 @@
 // state in the store or on `ctx.app`, not in the page.
 
 import type { Store } from '../store';
+import { heldWhilePressed } from './press';
 import type { GameTheme } from '../theme';
-import { afterPress } from './press';
 
 /** What the app lends to the pages. Other modules add what their pages need by declaration merging. */
 export interface PrepApp {
@@ -177,18 +177,19 @@ export function initPrep(app: PrepApp): Prep {
   });
 
   redraw = () => { if (cur !== null) show(cur, false); };
+  // What a sync changes is drawn again, but never from under a finger pressing a button of the page (src/ui/press.ts).
+  const later = heldWhilePressed(shell, () => {
+    if (cur === null) return;
+    if (cur === ROOT) { const at = body.scrollTop; body.innerHTML = ''; list(body); body.scrollTop = at; } // what each row says the table has may have changed
+    else pages.get(cur)?.update?.(body, ctx);
+  });
   return {
     open, close,
     get isOpen() { return cur !== null; },
     refresh() {
       if (cur === null) return;
       if (!app.full()) { close(); return; }
-      afterPress(body, follow); // not under a finger: the tap would be lost (src/ui/press.ts)
+      later();
     },
   };
-  function follow(): void {
-    if (cur === null || !app.full()) return;
-    if (cur === ROOT) { const at = body.scrollTop; body.innerHTML = ''; list(body); body.scrollTop = at; } // what each row says the table has may have changed
-    else pages.get(cur)?.update?.(body, ctx);
-  }
 }

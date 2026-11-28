@@ -33,7 +33,6 @@ const FOLLOW_MS = 250;
 /** The link that opens a table as its screen: the invite, with `display=1`. */
 export function screenLink(invite: string): string {
   const u = new URL(invite);
-  u.searchParams.set('ui', '2');
   u.searchParams.set('display', '1');
   return u.href;
 }
