@@ -346,7 +346,7 @@ for (const label of ['portrait', 'landscape'].filter((l) => !process.env.E2E_ONL
     return { key: window.__ct.board.offered, shown: !!b, w: Math.round(r?.width ?? 0), h: Math.round(r?.height ?? 0), on: !!r && Math.min(r.right, innerWidth) - Math.max(r.left, 0) >= 44 && Math.min(r.bottom, innerHeight) - Math.max(r.top, 0) >= 44 }; // (what of it is on screen is a full-size target)
   });
   const named = await p.evaluate(() => { const n = document.querySelector('#app .notice'), b = document.querySelector('#app .dock [data-slot="break"]'); return { says: n.classList.contains('show') ? n.textContent : '', lit: !!b?.classList.contains('on'), floating: !!document.querySelector('#break') }; });
-  assert(named.says === 'Wall' && named.lit && !named.floating, `a notice names what was tapped, the Break slot is lit, and nothing floats over the table ${JSON.stringify(named)}`);
+  assert(named.says === 'Stone wall' && named.lit && !named.floating, `a notice names what was tapped, the Break slot is lit, and nothing floats over the table ${JSON.stringify(named)}`);
   assert(offer.key === wall.key && offer.shown && offer.w >= 44 && offer.h >= 44 && offer.on && await slots() === 'break,done' && !bad.length, `tapping a wall in play offers to break it, with a full-size button in the dock ${JSON.stringify(offer)} (${await slots()}) ${bad.join('; ')}`);
   await touch('touchStart', [[wall.sx, wall.sy]]);
   await touch('touchStart', [[wall.sx, wall.sy], [wall.sx + 50, wall.sy + 40]]);
