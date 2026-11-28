@@ -13,7 +13,7 @@ const { join, assert, finish, BLOSSOM } = await start({ port: 4520, blossom: tru
 
 const ok = (page, fn, arg, timeout = 20000) => page.waitForFunction(fn, arg, { timeout: timeout * SLOW }).then(() => true, () => false);
 
-for (const label of ['portrait', 'landscape']) {
+for (const label of ['portrait', 'landscape'].filter((l) => !process.env.E2E_ONLY || l === process.env.E2E_ONLY)) { // (E2E_ONLY=landscape runs one way up alone)
   const V = PHONE[label], tall = label === 'portrait';
   console.log(`phone ${label} ${V.width}x${V.height}`);
   const p = await join('Mo', `phone-${label}-1234`, phone(label));
@@ -701,7 +701,8 @@ for (const label of ['portrait', 'landscape']) {
     return { inset: `${i.bottom},${i.right}`, covers: r.left > innerWidth * 0.2 ? `${-bar},${Math.round(innerWidth - r.left)}` : `${Math.round(innerHeight - r.top) - bar},0`, top: Math.min(r.top, d.top) / innerHeight, left: r.left / innerWidth, tabs: document.querySelectorAll('#tedTabs [role="tab"]').length, sun: t.mood.light.sun, fog: t.mood.fog ?? null, first: t.pieces.props[0], saved: JSON.parse(localStorage.getItem('cottontale:themes')).length };
   });
   assert(!bad.length, `every tab of the theme editor is laid out cleanly ${bad.join('; ')}`);
-  assert(panel.inset === panel.covers, `and the table shows in the middle of what the panel leaves, edits and all (the board is told ${panel.inset}; the panel covers ${panel.covers})`);
+  const near = (a, b) => a.split(',').every((v, i) => Math.abs(v - b.split(',')[i]) <= 12); // (the panel's width shifts a few pixels from tab to tab; the editor measures it as a tab opens)
+  assert(near(panel.inset, panel.covers), `and the table shows in the middle of what the panel leaves, edits and all (the board is told ${panel.inset}; the panel covers ${panel.covers})`);
   assert(panel.tabs === 6 && panel.sun === '#ffc46b' && panel.fog?.near === 20 && panel.first === 'rock' && panel.saved === 1 && (tall ? panel.top > 0.4 && panel.left < 0.1 : panel.left > 0.4),
     `the editor is one panel that leaves the table in view (${tall ? 'under' : 'beside'} it), and its controls work by touch ${JSON.stringify(panel)}`);
   // The table is still the table: one finger looks around, two zoom, and neither edits anything.
@@ -906,15 +907,23 @@ for (const label of ['portrait', 'landscape']) {
 
   // Camera: the turn passing to a mini out of view glides the camera to it; a finger on the table stops that.
   const target = () => p.evaluate(() => window.__ct.board.controls.target.toArray());
-  await p.evaluate(() => {
-    const { store } = window.__ct, mini = (x) => ({ x, y: 0, z: 0, k: 'knight', c: '#3e63dd', n: '', r: 0, s: 1, ini: 5 });
-    store.set('m:far1', mini(40));
-    store.set('m:far2', mini(-40));
+  // (Stand them somewhere that is off this screen for certain: a wide screen, zoomed out, sees a long way.)
+  const far = await p.evaluate(() => {
+    const { board, store } = window.__ct, t = board.controls.target, mini = (x, z) => ({ x, y: 0, z, k: 'knight', c: '#3e63dd', n: '', r: 0, s: 1, ini: 5 });
+    const off = [[40, 0], [-40, 0], [0, 40], [0, -40], [80, 0], [-80, 0], [0, 80], [0, -80], [160, 0], [-160, 0]].map(([x, z]) => [Math.round(t.x) + x, Math.round(t.z) + z]).filter(([x, z]) => {
+      const q = board.ground.position.clone().set(x + 0.5, 0.5, z + 0.5).project(board.camera);
+      return Math.abs(q.x) > 1.2 || Math.abs(q.y) > 1.2 || q.z > 1;
+    });
+    if (off.length < 2) return null;
+    store.set('m:far1', mini(...off[0]));
+    store.set('m:far2', mini(...off[1]));
+    return off[0];
   });
+  assert(!!far, 'there is somewhere off this screen to stand a figure');
   await p.waitForFunction(() => window.__ct.board.minis.has('far1') && window.__ct.board.minis.has('far2'));
   await p.evaluate(() => window.__ct.store.set('turn', { id: 'far1', round: 1 }));
-  await p.waitForFunction(() => { const t = window.__ct.board.controls.target; return Math.hypot(t.x - 40.5, t.z - 0.5) < 0.05 && !window.__ct.board.glide; });
-  assert(true, 'the camera glides to the mini whose turn it is when it is out of view');
+  const glided = await ok(p, ([x, z]) => { const t = window.__ct.board.controls.target; return Math.hypot(t.x - x - 0.5, t.z - z - 0.5) < 0.05 && !window.__ct.board.glide; }, far);
+  assert(glided, `the camera glides to the mini whose turn it is when it is out of view ${JSON.stringify(await p.evaluate(() => { const b = window.__ct.board; return { target: b.controls.target.toArray().map((v) => +v.toFixed(2)), glide: !!b.glide, turn: b.turnId, follow: b.followTurns }; }))} (far1 at ${far})`);
   // A finger already on the table (somewhere clear of the turn strip and the dock): the camera stays put.
   const finger = await bareSpot();
   await touch('touchStart', [finger]);
@@ -924,7 +933,7 @@ for (const label of ['portrait', 'landscape']) {
   await p.waitForTimeout(200);
   const held = await target();
   await touch('touchEnd', []);
-  assert(Math.abs(held[0] - 40.5) < 0.05 && (await p.evaluate(() => !window.__ct.board.glide)), `the camera does not move while a finger is on the table ${JSON.stringify({ finger, fingers, held })}`);
+  assert(Math.hypot(held[0] - far[0] - 0.5, held[2] - far[1] - 0.5) < 0.05 && (await p.evaluate(() => !window.__ct.board.glide)), `the camera does not move while a finger is on the table ${JSON.stringify({ finger, fingers, held })}`);
   // A glide under way (frames held still so it cannot finish first) is dropped the moment a finger lands.
   await p.evaluate(() => window.__ct.board.renderer.setAnimationLoop(null));
   await p.evaluate(() => window.__ct.store.set('turn', { id: 'far1', round: 2 })); // (in view already: no move)
@@ -978,6 +987,60 @@ for (const label of ['portrait', 'landscape']) {
   await p.waitForTimeout(400);
   await shot('boulder');
   assert(await p.evaluate(() => { const r = window.__ct.board.boulder.rolling[0]; return r.pos[r.n - 1].distanceTo(r.pos[0]) > 1.5; }) && (await cells()).length === builtBefore, `a flick sends the boulder rolling, and edits no terrain ${JSON.stringify(await p.evaluate(() => { const b = window.__ct.board, r = b.boulder.rolling[0]; return r && { n: r.n, from: r.pos[0].toArray().map((v) => +v.toFixed(1)), to: r.pos[r.n - 1].toArray().map((v) => +v.toFixed(1)) }; }))} ${(await cells()).length}`);
+
+  // ---- the rest of what a finger reaches (e2e.mjs checks these with a mouse, on the old chrome; here by touch) ----
+  {
+    // An emote and a knock-down, from the figure's More.
+    await p.evaluate(() => window.__ct.store.set('turn', null));
+    await toMode('play');
+    await p.evaluate((id) => window.__ct.board.select(id), m2.id);
+    await settle();
+    await slot('more');
+    await p.evaluate(() => document.querySelector('.drawer button[title="attack"]').scrollIntoView({ block: 'center' }));
+    await p.tap('.drawer button[title="attack"]');
+    const played = await ok(p, () => window.__ct.board.anims.length === 1, null, 5000) && await ok(p, () => window.__ct.board.anims.length === 0, null, 10000);
+    const lying = await p.evaluate((id) => window.__ct.store.get(`m:${id}`).d === true, m2.id);
+    await p.tap(`.drawer button:text-is("${lying ? 'Stand up' : 'Knock down'}")`);
+    await p.waitForFunction(([id, was]) => (window.__ct.store.get(`m:${id}`).d === true) !== was, [m2.id, lying]);
+    await p.tap(`.drawer button:text-is("${lying ? 'Knock down' : 'Stand up'}")`);
+    await p.waitForFunction(([id, was]) => (window.__ct.store.get(`m:${id}`).d === true) === was, [m2.id, lying]);
+    assert(played && (await st()).drawer === 'more', 'an emote plays and ends, and a figure is knocked down and stood up, from More — which stays up for the next tap');
+    await toMode('play');
+    // Floors: the stepper in Tools hides what is above, on this device only.
+    await p.evaluate(() => { const { store } = window.__ct; for (const [x, y] of [[0, 0], [1, 0], [0, 1]]) store.set(`b:${x},${y},5`, { i: 'grass' }); });
+    await slot('tools');
+    bad = await layout();
+    await p.tap('.drawer button[title="Hide upper floors"]');
+    await settle();
+    const cutDown = await p.evaluate(() => ({ level: window.__ct.session.cutState().level, top: window.__ct.board.maxHeight(), says: [...document.querySelectorAll('.drawer button')].map((b) => b.textContent).find((t) => /^Up to \d+$/.test(t)) }));
+    for (let i = 0; i < 4 && await p.evaluate(() => window.__ct.session.cutState().level !== Infinity); i++) { await p.tap('.drawer button[title="Show more floors"]'); await settle(); }
+    assert(cutDown.top >= 2 && cutDown.level === cutDown.top - 1 && cutDown.says === `Up to ${cutDown.level}` && await p.evaluate(() => window.__ct.session.cutState().level === Infinity && [...document.querySelectorAll('.drawer button')].some((b) => b.textContent === 'All floors')) && !bad.length, `the floors stepper cuts the view down a level and brings it back ${JSON.stringify(cutDown)} ${bad.join('; ')}`);
+    await closeDrawer();
+    // Copy an area with one drag, stamp it with one tap, take it back with one undo.
+    await p.evaluate(() => window.__ct.store.set('b:0,1,5', null));
+    await toMode('build');
+    await p.evaluate(() => window.__ct.board.lookAt(0.5, 0, 6.5));
+    await settle(400);
+    await inDrawer('make', 'button:has-text("Copy area")');
+    const blocks0 = (await cells()).length;
+    await drag(await at(0.5, 1, 5.5), await at(1.5, 1, 5.5), 6);
+    const lifted = await p.evaluate(() => ({ n: window.__ct.board.slab?.cells.length, brush: window.__ct.board.brush }));
+    await tap(await at(0.5, 0, 8.5));
+    const stamped = (await cells()).length;
+    await undo();
+    assert(lifted.n === 2 && lifted.brush === 'paste' && stamped === blocks0 + 2 && (await cells()).length === blocks0, `dragging the copy brush lifts the blocks under it, a tap stamps them, and one undo removes the whole paste ${JSON.stringify({ lifted, blocks0, stamped })}`);
+    // Light: a tap on a fire steps how far it shines.
+    await toMode('build');
+    await p.evaluate(() => window.__ct.board.lookAt(-2.5, 0, 3.5));
+    await settle(400);
+    await inDrawer('make', 'button:has-text("Light")');
+    const lit0 = await get(p, 'b:-3,0,3');
+    await tap(await at(-2.5, 0.4, 3.5));
+    const lit1 = await get(p, 'b:-3,0,3'), litSaid = await p.evaluate(() => document.querySelector('#app .notice').textContent);
+    await undo();
+    assert((await st()).brush === 'light' && lit1.i === 'campfire' && (lit1.l ?? 1) !== (lit0.l ?? 1) && ((await get(p, 'b:-3,0,3')).l ?? 1) === (lit0.l ?? 1) && /^Light: /.test(litSaid), `the light brush steps a fire's light with a tap, says what it is now, and undo steps it back ${JSON.stringify({ lit0, lit1, litSaid })}`);
+    await toMode('play');
+  }
 
   // ---- the GM's own pieces: a picture from the phone becomes a figure (Prep → Import), and Packs shows it ----
   {
