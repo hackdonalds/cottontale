@@ -114,17 +114,15 @@ export async function play(name: string, code: string, relays: string[], color: 
   dock = mountDock(root, ctx, log, () => prep);
   hotbar = mountHotbar(root, ctx);
   /** Tell the board how much of the canvas the chrome covers, so "the middle of the table" is the middle of what can be seen. */
-  let was = '';
   function inset(): void {
-    if (!dock) return;
+    if (!dock || prep?.isOpen) return; // a page has the screen, and the dock is not laid out: the theme editor says what its panel covers (ui/themeEditor.ts)
     const r = dock.el.getBoundingClientRect(), side = r.height > r.width, d = drawer.id ? drawer.el.getBoundingClientRect() : null;
-    const now = side ? `0,${Math.round(innerWidth - (d ? Math.min(d.left, r.left) : r.left))}` : `${Math.round(innerHeight - (d && drawer.el.dataset.h !== 'full' ? d.top : r.top))},0`;
-    if (now === was) return;
-    was = now;
-    const [bottom, right] = now.split(',').map(Number);
-    s.board.setInset(bottom, right);
+    if (side) s.board.setInset(0, Math.round(innerWidth - (d ? Math.min(d.left, r.left) : r.left)));
+    else s.board.setInset(Math.round(innerHeight - (d && drawer.el.dataset.h !== 'full' ? d.top : r.top)), 0);
   }
   addEventListener('resize', () => setTimeout(inset));
+  // Back from a page, the dock is on the table again (the theme editor lets go of its own inset as it leaves: after that).
+  new MutationObserver(() => setTimeout(inset)).observe(document.getElementById('prepPages')!, { attributes: true, attributeFilter: ['hidden'] });
   first = mountFirstRun(ctx);
   if (started) void s.claimNew();
   ready = true;

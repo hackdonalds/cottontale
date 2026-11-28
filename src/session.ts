@@ -129,7 +129,7 @@ export async function startSession({ canvas, name, code, relays, color: myColor,
         fell(out.falls);
       } else if (sx || sz) { // something is in the way: it leans and stays
         board.nudge(id, sx * 2, sz * 2);
-        navigator.vibrate?.(20);
+        buzz(20);
       }
       later();
     },
@@ -295,7 +295,7 @@ export async function startSession({ canvas, name, code, relays, color: myColor,
     const out = blast(store, c, radius, true);
     board.editAll(out.edits);
     board.rock(c, radius);
-    navigator.vibrate?.(30);
+    buzz(30);
     void send({ y: 'blast', c, r: radius });
     fell(out.falls);
   }
@@ -385,7 +385,7 @@ export async function startSession({ canvas, name, code, relays, color: myColor,
     // Simulate the throw, share the recording, and let everyone watch it land.
     const t = await simulate(kinds, starts, vel, target, store, tray, board.solidsNear(target, tray + 1));
     board.dice.endHold();
-    if (sheet) { navigator.vibrate?.(12); return sheet.landed(t); } // the sheet reads its own dice
+    if (sheet) { buzz(12); return sheet.landed(t); } // the sheet reads its own dice
     const r = rollValues(kinds, results(t)!);
     void send({ y: 'roll', d, r, mod, t, ...(secret ? { s: true } : {}) });
     buzz(12);
@@ -464,7 +464,7 @@ export async function startSession({ canvas, name, code, relays, color: myColor,
     armBoulder(false);
     if (at !== here) return;
     void send({ y: 'boulder', t });
-    navigator.vibrate?.(20);
+    buzz(20);
     // The figures in its way go down as it reaches them: ordinary edits, one undo step, made here only.
     const hits = boulderHits(t, store);
     let step: ReturnType<typeof board.commit> | undefined;
