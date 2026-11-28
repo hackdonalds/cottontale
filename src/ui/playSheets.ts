@@ -21,10 +21,17 @@ const hpText = (v: MiniVal) => (v.hp === undefined && v.mhp === undefined ? '–
 export class Log {
   lines: string[] = [];
   unread = 0;
+  /** Where the lines are on screen while the drawer is open. A new one goes straight in: a drawer is not redrawn while someone types in it, and whoever just sent a message is still in the chat box. */
+  view: HTMLElement | null = null;
   onChange: () => void = () => {};
   add(html: string, mine = false): void {
     this.lines.push(html);
     if (this.lines.length > 200) this.lines.shift();
+    if (this.view?.isConnected) {
+      if (this.lines.length === 1) this.view.replaceChildren(); // the "Rolls and messages show here" line makes way
+      this.view.append(h('div', { html }));
+      this.view.scrollTop = this.view.scrollHeight;
+    }
     if (!mine) this.unread++;
     this.onChange();
   }
@@ -38,6 +45,7 @@ export function diceSheet({ s, drawer }: Ctx, log: Log): DrawerOpts {
     render(body) {
       log.unread = 0;
       const msgs = h('div', { class: 'msgs', html: log.lines.slice(-60).map((l) => `<div>${l}</div>`).join('') || '<div class="hint">Rolls and messages show here.</div>' });
+      log.view = msgs;
       const n = s.dice.count();
       const hand = h('p', { class: 'hint', text: n ? `${s.dice.text()} in hand — drag on the table and let go to throw` : 'Tap dice to pick them up' });
       const dice = h('div', { class: 'dice' }, ...D.map(([sides, label]) => btn(label, () => { s.dice.pickUp(sides); void s.dice.armShake(); drawer.redraw(); })),
@@ -198,6 +206,9 @@ export function miniMoreSheet({ s, drawer, notice }: Ctx): DrawerOpts {
         return h('label', { class: 'field' }, h('span', { text: label }), i);
       };
       body.append(name, h('div', { class: 'fields' }, num('Max HP', 'mhp', 1, 9999), num('Initiative', 'ini', -99, 999)));
+      // Free stat lines ("AC 15"): its owner's to write; anyone else sees them when there are any.
+      const stats = ['AC 15', 'Speed 30', 'Stat', 'Stat'].map((hint, i) => h('input', { class: 'st', maxlength: 14, placeholder: hint, 'aria-label': `Stat ${i + 1}`, autocomplete: 'off', value: v.st?.[i] ?? '', disabled: !mine, onchange: () => s.setStats(stats.map((x) => x.value)) }));
+      if (mine || v.st?.some(Boolean)) body.append(h('div', { class: 'fields' }, ...stats));
       if (!mine) return;
       if (gm) {
         const owner = h('select', { 'aria-label': 'Who may move it', onchange: () => s.setOpt('o', owner.value) });
