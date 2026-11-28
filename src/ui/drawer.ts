@@ -5,6 +5,7 @@
 // up during play (`stay`).
 
 import { h, ico } from './dom';
+import { heldWhilePressed } from './press';
 
 export interface DrawerOpts {
   title: string;
@@ -23,6 +24,9 @@ export function mountDrawer(root: HTMLElement, changed: () => void): Drawer {
   root.append(el);
   let cur: (DrawerOpts & { id: string }) | null = null;
   const draw = () => { if (cur) { body.replaceChildren(); cur.render(body); } };
+  // What is being typed is never drawn over, nor a button under a finger (src/ui/press.ts).
+  const typing = () => document.activeElement instanceof HTMLInputElement && el.contains(document.activeElement);
+  const later = heldWhilePressed(el, () => { if (cur && !typing()) { const top = body.scrollTop; draw(); body.scrollTop = top; } });
   const api: Drawer = {
     el,
     get id() { return cur?.id ?? null; },
@@ -49,8 +53,7 @@ export function mountDrawer(root: HTMLElement, changed: () => void): Drawer {
       changed();
     },
     toggle(id, opts) { if (cur?.id === id) api.close(); else api.open(id, opts); },
-    // What is being typed is never drawn over.
-    redraw() { if (cur && !(document.activeElement instanceof HTMLInputElement && el.contains(document.activeElement))) { const top = body.scrollTop; draw(); body.scrollTop = top; } },
+    redraw() { if (cur && !typing()) later(); },
   };
   document.getElementById('c')?.addEventListener('pointerdown', () => { if (cur && !cur.stay) api.close(); }, { capture: true, passive: true });
   addEventListener('keydown', (e) => { if (e.key === 'Escape' && cur) api.close(); });

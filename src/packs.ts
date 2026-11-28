@@ -363,7 +363,7 @@ export function packThumb(id: string): string | null {
   p.thumbAsked = Date.now();
   host.blobs.objectUrl(ref).then((url) => {
     if (current(p) && !p.thumb && picOf(p.entry)?.h === ref.h) { p.thumb = url; p.thumbAsked = undefined; tell(); } else host.blobs.release(ref);
-  }, () => {});
+  }, () => { setTimeout(() => { if (current(p) && !p.thumb) tell(); }, RETRY_MS + 50); }); // not to be had yet: whoever shows it asks again then
   return null;
 }
 /** The same picture as a URL (or null while there is none). */

@@ -12,6 +12,7 @@ import type { Board } from '../board';
 import { MINIS } from '../catalog';
 import { results, rollValues, type Kind, type Throw } from '../dice';
 import type { Msg, Net } from '../net';
+import { heldWhilePressed } from './press';
 import { canControl, eyesOf, fullPowers, gms, miniShown, pid, type MiniVal, type Turn } from '../rules';
 import type { Store } from '../store';
 import {
@@ -442,6 +443,9 @@ export function mountSystem(host: SheetHost): SystemUI {
   // ---- following the table ----
 
   let shown: System | null | undefined;
+  // A sync redraws the sheet and the picker, but never from under a finger that is pressing one of their buttons.
+  const sheetLater = heldWhilePressed($('sheet'), () => { if (sheetOpen()) renderSheet(); });
+  const rulesLater = heldWhilePressed($('rules'), () => { if (!$('rules').classList.contains('closed')) renderSystemPicker($('rulesList')); });
   function refresh(): void {
     const sys = current();
     if (sys !== shown) {
@@ -451,8 +455,8 @@ export function mountSystem(host: SheetHost): SystemUI {
       if (!sys && sheetOpen()) host.openSheet(null);
       host.say(`<span class="sys">${sys ? `Rules: ${esc(sys.name)}.` : 'No rules in use.'}</span>`);
     }
-    if (sheetOpen()) renderSheet();
-    if (!$('rules').classList.contains('closed')) renderSystemPicker($('rulesList'));
+    if (sheetOpen()) sheetLater();
+    if (!$('rules').classList.contains('closed')) rulesLater();
   }
   shown = current() ? undefined : null; // joining a table that has rules announces them; one without stays quiet
 

@@ -68,7 +68,7 @@ export function dockFor(s: DockState): Slot[] {
     ];
   }
   // A tap on the scenery in Play offers to break it: a second, deliberate tap does it, so a stray touch never costs a wall.
-  if (gm && s.mode === 'play' && s.breaking && !s.tool) return [slot('break', 'Break', 'spark', { on: true }), DONE];
+  if (gm && s.mode === 'play' && s.breaking && !s.tool) return [slot('break', 'Break', 'hammer', { on: true }), DONE];
   // A tool of Play is out: its choices, and Done to put it away.
   if (s.mode === 'play' && s.tool && 'ruler' in s.tool) {
     const m = s.tool.ruler;

@@ -10,6 +10,7 @@ import { buzz } from '../haptics';
 import { kindOf } from '../pick';
 import { armKey, lastPiece, makeSheet, pieceMoreSheet, piecesSheet, shapeSheet, type Ctx } from './buildSheets';
 import { ico } from './dom';
+import { watchPress } from './press';
 import { dockFor, type DockState, type Slot } from './dockFor';
 import { diceSheet, fightSheet, keypadSheet, miniMoreSheet, quickSheet, toolsSheet, type Log } from './playSheets';
 import type { Prep } from './prep';
@@ -33,6 +34,7 @@ export function mountDock(root: HTMLElement, ctx: Ctx, log: Log, prep: () => Pre
   undo.className = 'undo';
   undo.innerHTML = `<button data-u="undo" title="Undo" aria-label="Undo">${ico('undo')}</button><button data-u="redo" title="Redo" aria-label="Redo">${ico('redo')}</button>`;
   root.append(undo, el);
+  const press = watchPress(el); // the slots are never rebuilt from under a finger (src/ui/press.ts)
   const { board, store } = s;
 
   /** What a tap on the table selected, in words: a fat finger wants to know what it hit. */
@@ -132,7 +134,9 @@ export function mountDock(root: HTMLElement, ctx: Ctx, log: Log, prep: () => Pre
     const st = state(), slots: Slot[] = dockFor(st);
     const open = drawer.id === 'more' && st.sel !== 'none' ? 'more' : drawer.id === 'dice' ? (st.role === 'gm' ? 'dice' : 'dice chat') : drawer.id ?? '';
     const sig = JSON.stringify(slots) + open;
-    if (sig !== drawn) {
+    const held = sig !== drawn && press.down;
+    if (held) press.after(render);
+    if (sig !== drawn && !held) {
       drawn = sig;
       el.innerHTML = slots.map((x) => {
         const on = x.on || open.split(' ').includes(x.id) || (x.id === 'hand' && open === 'pieces');

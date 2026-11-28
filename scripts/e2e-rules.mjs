@@ -147,7 +147,7 @@ await section('systems', async () => {
   await closeDrawer(a);
 
   // The player opens the sheet of the piece they were handed, changes a stat, and rolls it.
-  assert(await tapMini(b, B) && await B.slots() === 'hp,conditions,sheet,more,done', `a system adds Conditions and Sheet to the dock of a selected figure (${await B.slots()})`);
+  assert(await tapMini(b, B) && await ok(b, () => [...document.querySelectorAll('#app .dock .slot')].map((x) => x.dataset.slot).join() === 'hp,conditions,sheet,more,done'), `a system adds Conditions and Sheet to the dock of a selected figure (${await B.slots()})`);
   await B.slot('sheet');
   await b.fill('#sheet [data-stat="str"]', '16');
   await b.press('#sheet [data-stat="str"]', 'Tab');
