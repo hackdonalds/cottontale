@@ -40,7 +40,8 @@ export function diceSheet({ s, drawer }: Ctx, log: Log): DrawerOpts {
       const msgs = h('div', { class: 'msgs', html: log.lines.slice(-60).map((l) => `<div>${l}</div>`).join('') || '<div class="hint">Rolls and messages show here.</div>' });
       const n = s.dice.count();
       const hand = h('p', { class: 'hint', text: n ? `${s.dice.text()} in hand — drag on the table and let go to throw` : 'Tap dice to pick them up' });
-      const dice = h('div', { class: 'dice' }, ...D.map(([sides, label]) => btn(label, () => { s.dice.pickUp(sides); void s.dice.armShake(); drawer.redraw(); })),
+      const sys = s.system(); // the tray offers the dice the table's game uses
+      const dice = h('div', { class: 'dice' }, ...D.filter(([sides]) => !sys || sys.dice.includes(sides)).map(([sides, label]) => btn(label, () => { s.dice.pickUp(sides); void s.dice.armShake(); drawer.redraw(); })),
         btn('', () => { s.dice.empty(); drawer.redraw(); }, { icon: 'x', title: 'Put the dice back', disabled: !n }));
       const extras = h('div', { class: 'chips' },
         s.full() && btn('Secret', () => { s.dice.secret = !s.dice.secret; drawer.redraw(); }, { icon: 'eyeoff', on: s.dice.secret, title: 'Roll in secret: players see blank dice' }),

@@ -4,6 +4,8 @@
 
 import './ui/shell.css';
 import { EMOTES } from './board';
+import { breakButton } from './breakui';
+import { BLOCKS, MINIS, PROPS } from './catalog';
 import * as registry from './registry';
 import { ls, startSession, type Session } from './session';
 import { armKey, watchLibrary, type Ctx } from './ui/buildSheets';
@@ -82,6 +84,8 @@ export async function play(name: string, code: string, relays: string[], color: 
     store: s.store, net: s.net, board: s.board, me: s.meId, pk: s.me, here: s.here, say: (html, mine) => log.add(html, mine), send: s.send, openSheet: (id) => openLegacy(id),
     hold: s.hold, secret: s.secretRoll,
   }));
+  // Break: a GM's tap on a wall or a thing in Play offers it, and this button over the piece does the breaking (src/breakui.ts).
+  breakButton(s.board, hud, null, (k, i) => s.send({ y: 'broke', k, i }), (wood) => s.sound.crumble(wood));
   // Scripts a game system brings (src/script.ts): fetched only where the table's system has some and this device would referee.
   let scripts: Promise<typeof import('./script')> | undefined;
   function syncScripts(): void {
@@ -130,5 +134,5 @@ export async function play(name: string, code: string, relays: string[], color: 
   ready = true;
   s.touch();
   redraw();
-  Object.assign(window, { __ct: { store: s.store, net: s.net, board: s.board, sound: s.sound, session: s, blobs: s.blobs, packs: s.packs, sounds: s.tableSounds, registry, ui: { prep, drawer }, themeEd } });
+  Object.assign(window, { __ct: { store: s.store, net: s.net, board: s.board, sound: s.sound, session: s, blobs: s.blobs, packs: s.packs, sounds: s.tableSounds, registry, catalog: { BLOCKS, PROPS, MINIS }, ui: { prep, drawer, log }, themeEd } });
 }
