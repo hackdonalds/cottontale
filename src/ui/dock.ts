@@ -39,7 +39,7 @@ export function mountDock(root: HTMLElement, ctx: Ctx, log: Log, prep: () => Pre
   function selName(): string {
     const m = s.sel();
     if (m) return m.n || MINIS[m.k]?.name || 'Figure';
-    const keys = board.picked;
+    const keys = board.offered ? [board.offered] : board.picked; // what is on offer to be broken is named like a selection
     if (keys.length !== 1) return keys.length ? `${keys.length} pieces` : '';
     const v = store.get<CellVal & MiniVal>(keys[0]), kind = kindOf(keys[0]);
     if (!v) return '';
@@ -72,7 +72,7 @@ export function mountDock(root: HTMLElement, ctx: Ctx, log: Log, prep: () => Pre
   const acts: Record<string, () => void> = {
     build: () => { drawer.close(); s.setMode('build'); },
     play: () => { drawer.close(); s.setMode('play'); },
-    done: () => { drawer.close(); if (board.tool === 'ruler' || board.tool === 'fog' || board.offered) s.setTool('move'); else if (s.armed()) s.disarm(); else if (board.areaPick) s.selectArea(false); else s.deselect(); },
+    done: () => { drawer.close(); if (board.offered) board.withdrawOffer(); else if (board.tool === 'ruler' || board.tool === 'fog') s.setTool('move'); else if (s.armed()) s.disarm(); else if (board.areaPick) s.selectArea(false); else s.deselect(); },
     area: () => s.selectArea(false),
     // the selection
     move: () => s.place(),
@@ -157,7 +157,7 @@ export function mountDock(root: HTMLElement, ctx: Ctx, log: Log, prep: () => Pre
     clearTimeout(hideTimer);
     if (!undo.hidden && st.mode !== 'build' && !fog) hideTimer = setTimeout(render, Math.max(0, until - Date.now()) + 50);
     // Say what was just selected, once.
-    const name = selName(), n = board.picked.length, id = `${board.selected ?? ''}|${n}|${board.picked[0] ?? ''}|${board.picked[n - 1] ?? ''}`; // (an area is thousands of keys: its ends name it well enough)
+    const name = selName(), n = board.picked.length, id = `${board.selected ?? ''}|${n}|${board.picked[0] ?? ''}|${board.picked[n - 1] ?? ''}|${board.offered ?? ''}`; // (an area is thousands of keys: its ends name it well enough)
     if (id !== named) { named = id; if (name) notice.say(name, 1600); }
     document.body.dataset.mode = st.mode;
   }

@@ -345,6 +345,8 @@ for (const label of ['portrait', 'landscape'].filter((l) => !process.env.E2E_ONL
     const b = document.querySelector('#app .dock [data-slot="break"]'), r = b?.getBoundingClientRect();
     return { key: window.__ct.board.offered, shown: !!b, w: Math.round(r?.width ?? 0), h: Math.round(r?.height ?? 0), on: !!r && Math.min(r.right, innerWidth) - Math.max(r.left, 0) >= 44 && Math.min(r.bottom, innerHeight) - Math.max(r.top, 0) >= 44 }; // (what of it is on screen is a full-size target)
   });
+  const named = await p.evaluate(() => { const n = document.querySelector('#app .notice'), b = document.querySelector('#app .dock [data-slot="break"]'); return { says: n.classList.contains('show') ? n.textContent : '', lit: !!b?.classList.contains('on'), floating: !!document.querySelector('#break') }; });
+  assert(named.says === 'Wall' && named.lit && !named.floating, `a notice names what was tapped, the Break slot is lit, and nothing floats over the table ${JSON.stringify(named)}`);
   assert(offer.key === wall.key && offer.shown && offer.w >= 44 && offer.h >= 44 && offer.on && await slots() === 'break,done' && !bad.length, `tapping a wall in play offers to break it, with a full-size button in the dock ${JSON.stringify(offer)} (${await slots()}) ${bad.join('; ')}`);
   await touch('touchStart', [[wall.sx, wall.sy]]);
   await touch('touchStart', [[wall.sx, wall.sy], [wall.sx + 50, wall.sy + 40]]);
@@ -920,10 +922,10 @@ for (const label of ['portrait', 'landscape'].filter((l) => !process.env.E2E_ONL
     return off[0];
   });
   assert(!!far, 'there is somewhere off this screen to stand a figure');
-  await p.waitForFunction(() => window.__ct.board.minis.has('far1') && window.__ct.board.minis.has('far2'));
+  await p.waitForFunction(() => ['far1', 'far2'].every((id) => window.__ct.board.minis.get(id)?.group.visible)); // (a figure is shown from the frame after it arrives: only then can a turn lead the camera to it)
   await p.evaluate(() => window.__ct.store.set('turn', { id: 'far1', round: 1 }));
   const glided = await ok(p, ([x, z]) => { const t = window.__ct.board.controls.target; return Math.hypot(t.x - x - 0.5, t.z - z - 0.5) < 0.05 && !window.__ct.board.glide; }, far);
-  assert(glided, `the camera glides to the mini whose turn it is when it is out of view ${JSON.stringify(await p.evaluate(() => { const b = window.__ct.board; return { target: b.controls.target.toArray().map((v) => +v.toFixed(2)), glide: !!b.glide, turn: b.turnId, follow: b.followTurns }; }))} (far1 at ${far})`);
+  assert(glided, `the camera glides to the mini whose turn it is when it is out of view ${JSON.stringify(await p.evaluate(() => { const b = window.__ct.board; return { target: b.controls.target.toArray().map((v) => +v.toFixed(2)), glide: !!b.glide, turn: b.turnId, follow: b.followTurns, shown: b.minis.get('far1')?.group.visible, fingers: b.pointers.size, hand: b.hand.length }; }))} (far1 at ${far})`);
   // A finger already on the table (somewhere clear of the turn strip and the dock): the camera stays put.
   const finger = await bareSpot();
   await touch('touchStart', [finger]);
@@ -1205,6 +1207,58 @@ for (const label of ['portrait', 'landscape'].filter((l) => !process.env.E2E_ONL
   assert(mineKept.name === 'Salt and rum' && mineKept.shipped >= 4, `a saved theme is under Mine after a reload ${JSON.stringify(mineKept)}`);
 
   await p.context().close();
+}
+
+// ---- breaking at a table of two (e2e.mjs 444–466, there by calling the board): the GM breaks by touch, through the dock; ----
+// ---- it is one edit, the player sees and hears it burst, cannot do it, and gets none of it under fog ----
+{
+  console.log('breaking, a GM and a player on phones');
+  const a = await join('Ada', 'break-1234', phone('portrait')), A = await hands(a);
+  await a.evaluate(() => window.__ct.session.setGM(true));
+  await a.waitForFunction(() => window.__ct.session.amGM());
+  const b = await join('Bo', 'break-1234', phone('portrait')), B = await hands(b);
+  await b.waitForFunction(() => !window.__ct.session.full() && window.__ct.net.peers.size === 1);
+  for (const page of [a, b]) await page.evaluate(() => { const { sound } = window.__ct, was = sound.crumble.bind(sound); window.__crumbles = []; sound.crumble = (wood) => { window.__crumbles.push(wood); was(wood); }; });
+  const chunks = (page) => page.evaluate(() => window.__ct.board.debris.count);
+  /** Look at a piece and tap it, as a finger would. */
+  const tapPiece = async (page, H, [x, y, z]) => {
+    await page.evaluate(([x, z]) => window.__ct.board.lookAt(x, 0, z), [x, z]);
+    await H.settle(400);
+    const pt = await H.at(x, y, z);
+    if (!await page.evaluate(([px, py]) => document.elementFromPoint(px, py)?.id === 'c', pt)) throw new Error(`the chrome covers ${pt.map(Math.round)}`);
+    await H.tapAt(pt);
+  };
+  await a.evaluate(() => { const { store } = window.__ct; store.set('b:9,0,9', { i: 'statue' }); store.set('b:10,0,9', { i: 'table' }); store.set('w:30,0,30,n', { i: 'wall' }); store.set('f:30,30', true); });
+  const stood = () => window.__ct.store.get('w:30,0,30,n') && window.__ct.store.get('b:9,0,9') && window.__ct.board.props.get('b:9,0,9')?.userData.pending === undefined && window.__ct.board.props.get('b:10,0,9')?.userData.pending === undefined;
+  assert(await ok(b, stood) && await ok(a, stood), 'pieces to break reach the player');
+  // A player: a tap on the statue offers nothing, and the board refuses even if asked.
+  await tapPiece(b, B, [9.5, 0.6, 9.5]);
+  const asPlayer = { slots: await B.slots(), offered: await b.evaluate(() => window.__ct.board.offered) };
+  await b.evaluate(() => { window.__ct.board.offer('b:9,0,9'); window.__ct.board.breakOffered(); });
+  assert(!asPlayer.slots.includes('break') && asPlayer.offered === null && await b.evaluate(() => window.__ct.store.get('b:9,0,9').i === 'statue' && window.__ct.board.offered === null), `a player cannot break anything: no Break in their dock (${asPlayer.slots})`);
+  // The GM: tap the statue, the dock becomes Break / Done and a notice names it; Break does it.
+  await tapPiece(a, A, [9.5, 0.6, 9.5]);
+  const offered = await a.evaluate(() => { const n = document.querySelector('#app .notice'); return { key: window.__ct.board.offered, says: n.classList.contains('show') ? n.textContent : '' }; });
+  assert(offered.key === 'b:9,0,9' && offered.says === 'Statue' && await A.slots() === 'break,done', `the GM's tap on a statue offers to break it, by name ${JSON.stringify(offered)} (${await A.slots()})`);
+  await A.slot('break');
+  const flew = await chunks(a);
+  assert(flew >= 12 && flew <= 24 && await a.evaluate(() => window.__ct.store.get('b:9,0,9').i === 'rock' && window.__ct.board.wobbles.has('b:10,0,9')) && await A.slots() === 'build,fight,dice,quick,tools,table', `a broken statue leaves a rock, ${flew} chunks fly as one mesh, the table beside it rocks, and the dock goes back`);
+  assert(await ok(b, () => window.__ct.store.get('b:9,0,9').i === 'rock' && window.__ct.board.debris.count >= 12 && window.__ct.board.wobbles.size > 0), 'the player sees it burst too (the break is said in a live message: a removal alone bursts nothing)');
+  const heard = [await a.evaluate(() => window.__crumbles.length), await b.evaluate(() => window.__crumbles.length)];
+  assert(heard[0] === 1 && heard[1] === 1, `and both hear it crumble, once (${heard})`);
+  assert(await ok(a, () => window.__ct.board.debris.count === 0 && !window.__ct.board.wobbles.size && !window.__ct.board.wasBusy)
+    && await ok(b, () => window.__ct.board.debris.count === 0), 'the debris is gone in a moment and the table is idle again');
+  await a.evaluate(() => window.__ct.session.undo());
+  assert(await ok(b, () => window.__ct.store.get('b:9,0,9').i === 'statue') && (await chunks(a)) === 0 && (await chunks(b)) === 0, 'undo stands the statue up again, with no debris');
+  // Under fog: the GM breaks the wall; the player, who cannot see it, gets no debris.
+  await tapPiece(a, A, [30.5, 0.5, 30]);
+  assert(await a.evaluate(() => window.__ct.board.offered === 'w:30,0,30,n') && await A.slots() === 'break,done', `a wall under fog is the GM's to tap (${await A.slots()})`);
+  await A.slot('break');
+  assert(await ok(b, () => !window.__ct.store.get('w:30,0,30,n')) && (await chunks(a)) >= 12, 'a wall under fog breaks for the GM');
+  await b.waitForTimeout(400 * SLOW);
+  assert((await chunks(b)) === 0 && await b.evaluate(() => !window.__ct.board.breaking.size && window.__crumbles.length === 1), 'and the player sees and hears nothing of it from under the fog');
+  await a.context().close();
+  await b.context().close();
 }
 
 await finish();

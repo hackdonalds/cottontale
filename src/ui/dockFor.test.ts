@@ -70,6 +70,7 @@ describe('the dock', () => {
 
   it('offers to break what the GM tapped in Play, and nothing else until that is answered', () => {
     expect(ids({ role: 'gm', mode: 'play', sel: 'none', breaking: true })).toEqual(['break', 'done']);
+    expect(dockFor({ role: 'gm', mode: 'play', sel: 'none', breaking: true })[0]).toMatchObject({ label: 'Break', on: true });
     expect(ids({ role: 'player', mode: 'play', sel: 'none', breaking: true })).not.toContain('break'); // breaking is the GM's
     expect(ids({ role: 'player', build: true, mode: 'play', sel: 'none', breaking: true })).not.toContain('break');
     expect(ids({ role: 'gm', mode: 'build', sel: 'none', breaking: true })).not.toContain('break'); // in Build a tap selects
