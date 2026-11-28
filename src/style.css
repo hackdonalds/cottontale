@@ -29,12 +29,6 @@ input:focus, textarea:focus { outline: 2px solid var(--acc); outline-offset: -1p
 .sep { flex: none; width: 1px; align-self: stretch; background: var(--line); margin: 4px 2px; }
 
 /* ---- lobby ---- */
-#lobby { position: fixed; left: 50%; top: 50%; transform: translate(-50%, -50%); width: min(420px, calc(100vw - 24px - var(--sl) - var(--sr))); max-height: calc(100dvh - 24px - var(--st) - var(--sb)); overflow: auto; padding: 20px; display: flex; flex-direction: column; gap: 14px; }
-#lobby h1 { margin: 0; font-size: 28px; }
-#lobby .sub { margin: -8px 0 0; opacity: .75; }
-#lobby label { display: flex; flex-direction: column; gap: 6px; font-size: 13px; }
-#lobby summary { cursor: pointer; font-size: 13px; opacity: .7; padding: 10px 0; }
-#code { font-family: ui-monospace, monospace; letter-spacing: .04em; }
 
 /* Colour dots: 44px target, smaller visible dot. */
 .swatches { display: flex; flex-wrap: wrap; }
@@ -44,80 +38,37 @@ input:focus, textarea:focus { outline: 2px solid var(--acc); outline-offset: -1p
 
 /* ---- in-game HUD ---- */
 #hud { position: fixed; inset: 0; bottom: var(--kb); pointer-events: none; user-select: none; -webkit-user-select: none; }
-#hud > *, #dock > * { pointer-events: auto; }
+#hud > * { pointer-events: auto; }
 
-#top { position: absolute; top: calc(8px + var(--st)); left: calc(8px + var(--sl)); right: calc(8px + var(--sr)); display: flex; align-items: center; gap: 8px; padding: 6px 6px 6px 12px; }
-#status { color: #e5484d; }
-#status.ok { color: #46a758; }
-#status.part { color: #f2a33a; }
-#players { flex: 1; min-width: 0; display: flex; gap: 6px; overflow: hidden; white-space: nowrap; }
-#players span { padding: 2px 8px; border-radius: 99px; background: rgba(255, 255, 255, .08); font-size: 13px; border-left: 10px solid; }
 /* Several players share a narrow bar: every name shrinks a little and ends in an ellipsis, none is cut mid-letter or pushed out. */
-#players span { flex: 0 1 auto; min-width: 34px; }
-#players span i { font-style: normal; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-#players span svg { flex: none; }
-#top .grow { display: none; }
-#menu { position: absolute; right: 0; top: calc(100% + 8px); display: flex; flex-direction: column; gap: 4px; padding: 8px; width: min(270px, calc(100vw - 16px)); max-height: calc(100dvh - 170px - var(--st) - var(--sb)); overflow-y: auto; overscroll-behavior: contain; z-index: 7; } /* clear of the dock below */
-#menu button { flex: none; }
-#menu button { text-align: left; }
-#menu .hint { padding: 6px 4px 2px; }
 
-#dock { position: absolute; left: calc(8px + var(--sl)); right: calc(8px + var(--sr)); bottom: calc(8px + var(--sb)); display: flex; flex-direction: column; gap: 8px; pointer-events: none; }
+ /* clear of the dock below */
+
 /* An empty table says where to begin: four full-size buttons above the dock, gone with the first piece. */
-#start { display: flex; flex-direction: column; gap: 8px; padding: 8px; }
-#start[hidden] { display: none; }
-#start .row { align-items: center; }
-#start .row b { font-size: 15px; padding-left: 4px; }
-#start .choices { grid-template-columns: repeat(2, 1fr); }
-#start button { min-height: var(--tap); display: inline-flex; align-items: center; justify-content: center; gap: 8px; }
-#start .choices button { justify-content: flex-start; padding: 4px 12px; white-space: normal; text-align: left; }
-#startX { flex: none; width: var(--tap); padding: 0; }
-#tools { display: flex; gap: 2px; padding: 5px; }
-#tools button { flex: 1 1 0; min-width: 0; height: 52px; padding: 0; position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px; font-size: 10.5px; font-weight: 600; letter-spacing: .01em; }
-#tools button.on { background: var(--acc); border-color: var(--acc); color: #201a05; }
-#tools button[hidden] { display: none; }
+
 #icons { display: none; }
 #hud svg { width: 20px; height: 20px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; vertical-align: -4px; }
-#tools button svg { width: 24px; height: 24px; }
+
 /* An icon and its words: menu rows, sheet titles, toggles. */
-#menu button, .sheet button, #minipanel button, #prep button, .sheet > .row > b, #players span { display: inline-flex; align-items: center; gap: 8px; }
+ .sheet button, .sheet > .row > b { display: inline-flex; align-items: center; gap: 8px; }
 .sheet > .row > b { font-size: 15px; }
-.sheet button, #minipanel button, #prep button { justify-content: center; }
-#genRooms .row .grow, #boardList button.grow { justify-content: flex-start; }
-#menu button { justify-content: flex-start; padding: 6px 12px; }
-#menu button svg { opacity: .8; pointer-events: none; }
+.sheet button { justify-content: center; }
+
 .glyph { display: grid; place-items: center; }
-#players span svg { width: 14px; height: 14px; }
-#modes { display: flex; gap: 2px; padding: 3px; border-radius: 12px; background: rgba(0, 0, 0, .35); }
-#modes button { display: flex; align-items: center; gap: 5px; min-height: var(--tap); padding: 0 12px 0 9px; font-size: 13.5px; font-weight: 600; background: none; opacity: .75; }
-#modes button svg { width: 18px; height: 18px; }
-#modes button.on { background: var(--acc); border-color: var(--acc); color: #201a05; opacity: 1; }
+
 /* Prep is a third mode; on a narrow bar it goes without its word. */
-#modes button span { display: none; }
-#modes [data-mode="prep"] { padding: 0 10px; }
+
 /* A phone held upright has no room to spare on this bar: the rabbit steps aside (it is on the door already) and the buttons sit closer, so the names can be read. */
 @media (max-width: 479px) {
-  #top { gap: 6px; padding-left: 10px; }
-  #top > b { display: none; }
-  #modes button { padding: 0 8px 0 6px; gap: 3px; font-size: 13px; }
-  #modes button span { display: inline; } /* Prep says its name here too: a lone book is a riddle */
-  #modes button svg { width: 16px; height: 16px; }
+  
+  
+  
+   /* Prep says its name here too: a lone book is a riddle */
+  
 }
-@media (min-width: 480px) {
-  #modes button span { display: inline; }
-  #modes [data-mode="prep"] { padding: 0 12px 0 9px; }
-}
-#menuBtn { padding: 0; display: grid; place-items: center; }
-#logToggle.unread::after { content: ''; position: absolute; top: 6px; right: 6px; width: 10px; height: 10px; border-radius: 50%; background: #e5484d; }
 
-#palette { display: flex; gap: 6px; padding: 6px; overflow-x: auto; scrollbar-width: none; overscroll-behavior: contain; }
-#palette::-webkit-scrollbar { display: none; }
-#palette:not(.tray) button { flex: none; width: 50px; height: 50px; padding: 0; font-size: 25px; position: relative; }
-#palette:not(.tray) button i { position: absolute; inset: 9px; border-radius: 6px; box-shadow: inset 0 -6px 0 rgba(0, 0, 0, .22); }
 /* Build mode: actions as chips, then one row of pictures of the pieces. Both scroll sideways under a thumb. */
-#palette.tray { flex-direction: column; gap: 8px; padding: 8px 0 6px; overflow: hidden; }
-#palette.tray > div { display: flex; gap: 6px; padding: 0 8px; overflow-x: auto; scrollbar-width: none; overscroll-behavior: contain; }
-#palette.tray > div::-webkit-scrollbar { display: none; }
+
 .chip { flex: none; display: flex; align-items: center; gap: 5px; min-height: var(--tap); padding: 0 13px; border-radius: 22px; font-size: 13px; font-weight: 600; white-space: nowrap; }
 .chip svg { width: 17px; height: 17px; }
 /* The piece in hand, when the shelf is folded away on a small screen. */
@@ -138,58 +89,20 @@ input:focus, textarea:focus { outline: 2px solid var(--acc); outline-offset: -1p
 .tile span { max-width: 68px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 10.5px; opacity: .85; }
 /* A pinned piece wears a star; while pinning in the library every piece shows where its star goes. */
 .tile i { position: relative; }
-.tile.fav i::after, #lib.pinning .tile i::after { content: '★'; position: absolute; top: 2px; right: 4px; font-size: 14px; line-height: 1; color: var(--acc); text-shadow: 0 1px 2px #000; }
-#lib.pinning .tile:not(.fav) i::after { content: '☆'; color: #f3ebe0; opacity: .8; }
+.tile.fav i::after { content: '★'; position: absolute; top: 2px; right: 4px; font-size: 14px; line-height: 1; color: var(--acc); text-shadow: 0 1px 2px #000; }
 
 /* The ring of actions around a selected piece. It is a point on the screen (see placeRing);
    its buttons hang off it, so the only table it hides is right beside the piece. */
-#ring { position: absolute; left: 0; top: 0; width: 0; height: 0; z-index: 3; }
-#ring[hidden] { display: none; }
-#ring button { position: absolute; width: 46px; height: 46px; min-width: 0; min-height: 0; margin: -23px 0 0 -23px; padding: 0; border-radius: 50%; display: grid; place-items: center; font-size: 21px; background: #2b211b; border: 1px solid rgba(255, 255, 255, .24); box-shadow: 0 4px 14px rgba(0, 0, 0, .5); }
-#ring button.on { background: var(--acc); border-color: var(--acc); color: #201a05; }
-#ring .pop { position: absolute; left: 0; transform: translate(-50%, -100%); display: grid; gap: 6px; padding: 6px; border-radius: 18px; background: #2b211b; border: 1px solid rgba(255, 255, 255, .2); box-shadow: 0 6px 18px rgba(0, 0, 0, .5); }
-#ring .pop button { position: static; margin: 0; box-shadow: none; border-color: transparent; background: rgba(255, 255, 255, .08); border-radius: 12px; }
-/* Break: offered over a wall or thing the GM tapped in play (see breakui.ts). */
-#break { position: absolute; left: 0; top: 0; z-index: 3; height: 48px; min-width: 48px; padding: 0 14px 0 10px; border-radius: 24px; display: flex; align-items: center; gap: 6px; font-weight: 700; white-space: nowrap; background: rgba(120, 28, 28, .95); border: 1px solid rgba(255, 150, 150, .5); box-shadow: 0 4px 14px rgba(0, 0, 0, .5); }
-#break span { font-size: 21px; }
-#ring .pop b { min-width: 60px; text-align: center; align-self: center; font-size: 16px; }
-#minipanel { display: flex; flex-direction: column; gap: 4px; padding: 8px; min-width: 0; }
-#minipanel .row input { flex: 1; }
-#miniColors { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
-#miniColors::-webkit-scrollbar { display: none; }
 
-#minipanel .stats { align-items: center; }
-#minipanel .stats input { width: 0; flex: 1 1 0; text-align: center; padding: 8px 2px; }
-#minipanel .stats > span { flex: none; }
-#minipanel input[type=number] { -moz-appearance: textfield; }
-#minipanel input[type=number]::-webkit-inner-spin-button { display: none; }
-#miniFly, #miniHide { flex: none; white-space: nowrap; }
+/* Break: offered over a wall or thing the GM tapped in play (see breakui.ts). */
+
 select { font: inherit; font-size: 16px; color: inherit; background: rgba(0, 0, 0, .3); border: 1px solid var(--line); border-radius: 10px; padding: 0 8px; min-height: var(--tap); flex: 1; min-width: 0; }
-#minipanel.readonly :is(button, select, #miniColors), #minipanel.readonly .stats :is(#ini, span:nth-of-type(3)) { display: none; }
 
 /* Turn order strip, under the top bar. */
-#strips { position: absolute; top: calc(78px + var(--st)); left: calc(8px + var(--sl)); right: calc(8px + var(--sr)); display: flex; flex-direction: column; gap: 6px; pointer-events: none; }
-#strips > * { pointer-events: auto; }
-#init, #prep { display: flex; align-items: center; gap: 6px; padding: 4px 4px 4px 10px; }
-#prepText { font-size: 13px; min-width: 0; }
-#prepGo { white-space: nowrap; flex: none; }
-#round { flex: none; font-size: 12px; opacity: .7; }
-#order { flex: 1; min-width: 0; display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none; }
-#order::-webkit-scrollbar { display: none; }
-#order button { flex: none; max-width: 130px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; border-left: 8px solid var(--c); font-size: 14px; }
-#order button.on { border-color: var(--acc); border-left-color: var(--c); background: rgba(255, 209, 102, .22); font-weight: 700; }
 
 /* Cutaway stepper on the right edge, like a lift panel. */
-#floors { position: absolute; right: calc(8px + var(--sr)); top: 38%; display: flex; flex-direction: column; gap: 2px; padding: 4px; }
-#floors button { padding: 0; font-size: 14px; }
-#floorAuto { font-size: 12px; font-weight: 700; white-space: pre-line; line-height: 1.15; min-width: 48px; }
 
 /* Build mode: erase and undo on the right edge, above the cutaway stepper; turn strips make room. */
-#edits { position: absolute; right: calc(8px + var(--sr)); top: calc(78px + var(--st)); display: flex; flex-direction: column; gap: 6px; padding: 4px; }
-#edits[hidden] { display: none; }
-body.building:not(.player) #strips { right: calc(74px + var(--sr)); }
-#edits button { padding: 0; }
-#edits button.on { background: var(--acc); color: #201a05; }
 
 /* Sheets (dice & chat, boards, atmosphere): slide-over panels above the dock. */
 /* A sheet sits on top of the dock, whatever the dock holds (`--dock`, its height, is kept by ui/sheets.ts),
@@ -212,17 +125,11 @@ body.building:not(.player) #strips { right: calc(74px + var(--sr)); }
 .page > .row > b { font-size: 15px; }
 /* A sheet replaces what it would cover, it never stacks on it: the mini editor always, the
    cutaway stepper once it is taller than a row, the rest of the right edge when it is full. */
-#hud[data-sheet] #minipanel, #hud[data-sheet="half"] #floors, #hud[data-sheet="full"] :is(#floors, #edits, #strips) { display: none; }
+
 /* The library: search on its first row (so that is its peek), and every piece of the category in a grid. */
-#lib { height: 100vh; }
-#lib > .row > button { flex: none; padding: 0; }
-#libGrid { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; display: grid; grid-template-columns: repeat(auto-fill, minmax(68px, 1fr)); gap: 8px 2px; grid-auto-rows: max-content; justify-items: center; align-content: start; }
-#libGrid h3 { grid-column: 1 / -1; justify-self: start; margin: 2px 2px 0; font-size: 12px; font-weight: 600; opacity: .65; }
+
 .sheet > .row { align-items: center; }
-#boardList { overflow-y: auto; display: flex; flex-direction: column; gap: 6px; overscroll-behavior: contain; }
-#boardList .row input { flex: 1; }
-#boardList .here input { border-color: var(--acc); }
-#boardList .tag { font-size: 11px; opacity: .7; align-self: center; flex: none; }
+
 .choices { display: grid; grid-template-columns: repeat(auto-fill, minmax(104px, 1fr)); gap: 6px; }
 .choices button { padding: 4px; white-space: nowrap; }
 .slider { display: flex; align-items: center; gap: 10px; }
@@ -230,29 +137,11 @@ body.building:not(.player) #strips { right: calc(74px + var(--sr)); }
 .slider input { flex: 1; min-width: 0; height: 44px; margin: 0; accent-color: var(--accent, #ffd166); }
 .sheet { overflow-y: auto; }
 .sheet > * { flex: none; }
-#soundOn, #hapticsOn { justify-content: center; }
-#genThemes, #themes { grid-template-columns: repeat(2, 1fr); }
-#genRooms { display: flex; flex-direction: column; gap: 4px; }
-#genRooms .row { align-items: center; gap: 6px; }
-#genRooms .row button { min-width: 44px; min-height: 44px; }
-#genRooms .row .grow { text-align: left; }
-#stats { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; }
-#palette select { flex: none; width: auto; max-width: 132px; height: 50px; }
-#msgs { flex: 1; min-height: 44px; overflow-y: auto; display: flex; flex-direction: column; gap: 3px; font-size: 14px; overflow-wrap: anywhere; user-select: text; -webkit-user-select: text; overscroll-behavior: contain; }
+
 /* On a phone held upright the dice sheet must leave the table in reach: at its usual height the log
    shows its last few lines (it scrolls; pull the sheet up to read on). */
-@media (orientation: portrait) and (max-width: 600px) {
-  #log:not([data-h="full"]) #msgs { max-height: 88px; }
-}
-#msgs .sys { opacity: .55; font-style: italic; }
-#msgs b { font-weight: 650; }
-#msgs .tot { font-weight: 800; color: var(--acc); }
-#dice { display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px; }
-#dice button { padding: 0; position: relative; }
+
 /* How many of each die are in your hand. */
-#dice button[data-n]::after, #logToggle[data-n]::after { content: attr(data-n); position: absolute; top: -5px; right: -3px; min-width: 20px; height: 20px; padding: 0 5px; border-radius: 10px; background: var(--acc); color: #201a05; font: 700 12px/20px system-ui, sans-serif; }
-#hand { font-size: 13px; opacity: .8; min-height: 18px; }
-#hand.full { color: var(--acc); opacity: 1; }
 
 /* ---- Prep: full-screen pages, one at a time (ui/prep.ts). While one is up nothing else of the HUD is. ---- */
 #hud.prepping > :not(#prepPages) { display: none !important; }
@@ -316,8 +205,6 @@ body.building:not(.player) #strips { right: calc(74px + var(--sr)); }
 .snd progress { width: 100%; height: 6px; accent-color: var(--acc); }
 .snd button:disabled { opacity: .45; }
 /* The soundboard in the Atmosphere sheet: its caption spans the row of buttons. */
-#sfx .hint { grid-column: 1 / -1; }
-#sfx button { overflow: hidden; text-overflow: ellipsis; }
 
 #toast { position: absolute; left: 50%; top: 20%; transform: translateX(-50%); width: max-content; max-width: 90%; pointer-events: none !important; text-align: center; font-size: 20px; font-weight: 700; text-shadow: 0 2px 12px #000; opacity: 0; transition: opacity .4s; }
 #toast.show { opacity: 1; transition: none; }
@@ -327,58 +214,58 @@ body.building:not(.player) #strips { right: calc(74px + var(--sr)); }
 /* ---- phones held sideways: height is precious, so the dock becomes one row ---- */
 /* A phone on its side, and small unfolded or split screens: wide but not tall. */
 @media (orientation: landscape) and (max-height: 700px) {
-  #dock { flex-direction: row; align-items: flex-end; }
-  #tools { order: -1; flex: none; }
-  #tools button { flex: none; width: 46px; height: 46px; }
-  #palette { flex: 1; min-width: 0; }
+  
+  
+  
+  
   /* A phone on its side has no height to spare: actions and pictures share one row. */
-  #palette.tray { flex-direction: row; align-items: center; padding: 6px 0; gap: 0; }
-  #palette.tray > div { min-width: 0; }
-  #palette.tray > div:first-child { flex: 0 1 auto; max-width: 42%; }
-  #palette.tray > div:last-child { flex: 1 1 0; border-left: 1px solid var(--line); }
-  #palette.tray > div:only-child { max-width: none; border-left: 0; }
+  
+  
+  
+  
+  
   .tile i { width: 50px; height: 50px; }
   .tile { width: 56px; }
   .tile span { max-width: 56px; }
-  #minipanel { flex: 0 1 340px; margin-left: auto; }
-  #floors { top: calc(78px + var(--st)); flex-direction: row; right: auto; left: calc(8px + var(--sl)); }
-  #strips { left: calc(170px + var(--sl)); }
+  
+  
+  
   .sheet { left: auto; width: min(340px, 50%); top: calc(72px + var(--st)); bottom: calc(70px + var(--sb)); max-height: none; overflow-y: auto; }
   /* Docked to the side, a sheet is as tall at half as at full; at peek it is its row, down by the dock. */
   .sheet[data-h="full"] { max-height: none; }
   .sheet[data-h="peek"] { top: auto; }
-  #lib { height: auto; }
+  
   /* Beside the table it covers nothing on the left, and the turn order makes room for it. */
-  #hud[data-sheet] #floors, #hud[data-sheet="full"] #strips { display: flex; }
-  #hud[data-sheet="half"] #edits { display: none; }
-  #hud[data-sheet="half"] #strips, #hud[data-sheet="full"] #strips { right: calc(min(340px, 50%) + 16px + var(--sr)); }
+  
+  
+  
   #toast { top: 16%; }
   #toast big { font-size: 60px; }
 }
 
 /* ---- large screens: room for everything at once ---- */
 @media (min-width: 900px) and (min-height: 521px) {
-  #top .grow { display: block; }
-  #players { flex: none; }
-  #dock { display: contents; }
-  #tools { position: absolute; left: 10px; top: 50%; transform: translateY(-50%); flex-direction: column; gap: 6px; padding: 6px; }
-  #start { position: absolute; left: 50%; bottom: 10px; transform: translateX(-50%); width: 420px; }
-  #tools button { flex: none; width: 46px; height: 46px; }
-  #tools .sep { width: auto; height: 1px; margin: 2px 4px; }
-  #logToggle { display: none; }
-  #palette { position: absolute; left: 10px; bottom: 10px; max-width: calc(100% - 330px); }
-  #minipanel { position: absolute; left: 72px; top: 50%; transform: translateY(-50%); width: 320px; }
-  #strips { left: 50%; right: auto; transform: translateX(-50%); width: max-content; max-width: 60%; top: 78px; }
+  
+  
+  
+  
+  
+  
+  
+  
+  
+  
+  
   .sheet { left: auto; right: 10px; top: 64px; bottom: auto; width: 320px; max-height: 50%; }
   .sheet[data-h="full"] { max-height: calc(100% - 74px); }
-  #lib { height: auto; }
-  #log > .grab { display: none; }
-  #hud[data-sheet] :is(#minipanel, #floors, #edits, #strips) { display: flex; }
-  #floors { top: 78px; }
-  #edits { top: 204px; right: 10px; }
-  body.building:not(.player) #strips { right: auto; }
-  #miniColors { flex-wrap: wrap; }
-  #log, #log.closed { display: flex; left: auto; right: 10px; top: auto; bottom: 10px; width: 300px; max-height: min(42%, 420px); }
+  
+  
+  
+  
+  
+  
+  
+  
 }
 /* Mouse users can hit smaller things; keep desktop chrome compact. */
 @media (hover: hover) and (pointer: fine) {
@@ -391,7 +278,7 @@ body.player [data-gm], body:not(.gm) [data-gmonly] { display: none !important; }
 
 /* ---- game systems (src/ui/sheet.ts): the character sheet and the list of rules ---- */
 /* Without a system on the table none of this shows. */
-body:not(.sys) :is(#sheetBtn, #miniSheet) { display: none; }
+
 #sheet { max-height: min(72%, 560px); }
 #sheetName { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 #sheetBody { display: flex; flex-direction: column; gap: 8px; }
@@ -423,8 +310,7 @@ body:not(.sys) :is(#sheetBtn, #miniSheet) { display: none; }
 .picker .scriptask { display: flex; flex-direction: column; gap: 6px; padding: 8px; border-radius: 10px; background: rgba(255, 209, 102, .08); }
 .picker .scriptask .row { gap: 6px; }
 .picker .scriptask button { flex: 1; flex-direction: row; align-items: center; justify-content: center; padding: 6px 12px; text-align: center; }
-#msgs .rule { opacity: .8; font-style: italic; }
-#msgs s { opacity: .5; }
+
 @media (min-width: 900px) and (min-height: 521px) {
   #sheet { max-height: 50%; }
 }
@@ -479,7 +365,7 @@ body:not(.sys) :is(#sheetBtn, #miniSheet) { display: none; }
 .pkAsk button { flex: 1; }
 .pkPage button.danger { background: #a3352f; color: #fff; font-weight: 700; }
 @media (orientation: landscape) and (max-height: 520px) {
-  #menu { max-height: calc(100dvh - 76px - var(--st) - var(--sb)); }
+  
   #prepBody > .impFlow.work { display: grid; grid-template-columns: minmax(0, 1fr) minmax(250px, 42%); align-items: start; max-width: none; }
   .impView, .impStage { height: calc(100vh - 88px - var(--st) - var(--sb)); }
 }

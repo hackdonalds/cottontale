@@ -93,7 +93,7 @@ for (const label of ['portrait', 'landscape'].filter((l) => !process.env.E2E_ONL
   await p.evaluate(() => { window.__vib = []; navigator.vibrate = (x) => (window.__vib.push(x), true); }); // what the phone's motor is asked to do
 
   // (e2e.mjs 938–967, the start card and the folding shelf, belonged to the old chrome: the first run is checked by
-  // e2e2-lobby.mjs, and "picking a piece puts it in hand and the library away" by e2e2.mjs.)
+  // e2e-lobby.mjs, and "picking a piece puts it in hand and the library away" by e2e-shell.mjs.)
   assert(await slots() === 'build,fight,dice,quick,tools,table', `the table is up, in Play (${await slots()})`);
 
   // ---- Build by touch: a tap places, a drag paints one flat layer, two fingers never edit ----
@@ -155,7 +155,7 @@ for (const label of ['portrait', 'landscape'].filter((l) => !process.env.E2E_ONL
   assert(await camDist() > d0 + 0.3, 'a pinch starting on a mini zooms the camera');
 
   // (e2e.mjs 1025–1050 and 1064–1076: the ring around a selected piece and the mini editor are gone. A selected figure
-  // decides the dock instead: "play, mini selected", the number pad and the figure's details are laid out and used in e2e2.mjs.)
+  // decides the dock instead: "play, mini selected", the number pad and the figure's details are laid out and used in e2e-shell.mjs.)
   await p.evaluate((id) => window.__ct.board.select(id), m2.id);
   await settle();
   assert(await slots() === 'hp,hide,more,done', `the selected figure decides the dock (${await slots()})`);
@@ -183,9 +183,9 @@ for (const label of ['portrait', 'landscape'].filter((l) => !process.env.E2E_ONL
     `a shot is picked and fired by touch, and changes nothing ${JSON.stringify({ kinds, armed: aim.armed, drawer: aim.drawer, flew, landed, after: shotAfter.armed })} ${bad.join('; ')}`);
   await shot('shot');
 
-  // (e2e.mjs 1078–1085, every category's tray: the library is one drawer now, laid out in e2e2.mjs "build, library open".)
+  // (e2e.mjs 1078–1085, every category's tray: the library is one drawer now, laid out in e2e-shell.mjs "build, library open".)
   // (e2e.mjs 1102–1169, the old hotbar and `#lib` sheet with its three heights: recents, pinning with the star, search and
-  // the hotbar are checked by e2e2-hotbar.mjs and e2e2.mjs. A drawer has no peek height and nothing is pinned by long-press.)
+  // the hotbar are checked by e2e-hotbar.mjs and e2e-shell.mjs. A drawer has no peek height and nothing is pinned by long-press.)
 
   // ---- the land, walls on edges, a room in one drag ----
   await toMode('build');
@@ -764,7 +764,7 @@ for (const label of ['portrait', 'landscape'].filter((l) => !process.env.E2E_ONL
   await toMode('play');
 
   // ---- dice by touch: held under a finger, let go by a second one, thrown by a flick ----
-  // (e2e.mjs 1650–1654: the Dice drawer's own layout is "play, dice" in e2e2.mjs; here it is measured with dice in the hand.)
+  // (e2e.mjs 1650–1654: the Dice drawer's own layout is "play, dice" in e2e-shell.mjs; here it is measured with dice in the hand.)
   await slot('dice');
   for (let i = 0; i < 3; i++) await p.tap('.drawer .dice button:text-is("d6")');
   await settle();

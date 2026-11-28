@@ -1,4 +1,4 @@
-/* The hotbar (src/ui/hotbar2.ts): pinned and recent pieces while a brush is in hand. One slim
+/* The hotbar (src/ui/hotbar.ts): pinned and recent pieces while a brush is in hand. One slim
    row of pictures on the dock's top edge, to the left of the Undo pair — 48px, so with the dock
    and the pair the table still keeps over 80% of the smallest phone. It is as wide as what it
    holds and scrolls sideways beyond that. */

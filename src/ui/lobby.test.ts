@@ -11,7 +11,7 @@ describe('the lobby', () => {
 
   it('reads a pasted invite link or a bare code', () => {
     expect(readInvite('  abcd-efgh-jkmn ')).toEqual({ code: 'abcd-efgh-jkmn' });
-    expect(readInvite('https://example.org/?ui=2#room=abcd-efgh-jkmn')).toEqual({ code: 'abcd-efgh-jkmn', relays: undefined });
+    expect(readInvite('https://example.org/#room=abcd-efgh-jkmn')).toEqual({ code: 'abcd-efgh-jkmn', relays: undefined });
     expect(readInvite('https://example.org/#room=my%20table&relays=wss://a.example,ws://b.example')).toEqual({ code: 'my table', relays: ['wss://a.example', 'ws://b.example'] });
     expect(readInvite('room=abcdef')).toEqual({ code: 'abcdef', relays: undefined });
     expect(readInvite('https://example.org/somewhere').code).toBe(''); // a link, but not an invite

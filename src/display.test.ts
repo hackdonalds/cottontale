@@ -85,7 +85,7 @@ describe('QR codes', () => {
   });
 
   it('has the squares a reader looks for', () => {
-    for (const text of ['hello', 'https://example.org/?ui=2&display=1#room=amber-fox-1234', 'x'.repeat(200)]) {
+    for (const text of ['hello', 'https://example.org/?display=1#room=amber-fox-1234', 'x'.repeat(200)]) {
       const g = draw(qr(text)!), n = g.length;
       const eye = ['#######', '#.....#', '#.###.#', '#.###.#', '#.###.#', '#.....#', '#######'];
       for (const [x, y] of [[0, 0], [n - 7, 0], [0, n - 7]]) expect(g.slice(y, y + 7).map((r) => r.slice(x, x + 7))).toEqual(eye);

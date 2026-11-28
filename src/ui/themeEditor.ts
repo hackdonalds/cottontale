@@ -49,7 +49,7 @@ export interface ThemeHost {
   ls: { get(key: string): string | null; set(key: string, value: string): void };
   /** The themes on offer (the files, and the one the board carries). */
   themes(): GameTheme[];
-  /** Tapping a theme: take it up, or let go of it if the board has it (see main.ts). */
+  /** Tapping a theme: take it up, or let go of it if the board has it (session.pickTheme). */
   pickTheme(t: GameTheme): void;
   /** The CSS that shows a piece's picture (`b_grass`, `p_barrel`, `m_knight`), or null if it has none. */
   thumb(key: string): string | null;

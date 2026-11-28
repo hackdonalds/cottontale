@@ -1,6 +1,6 @@
-// End-to-end check of fog by the room and "See as players" in the redesigned chrome (`?ui=2`), on phone viewports.
-//   npm run build && node scripts/e2e2-fog.mjs
-// A companion of e2e2.mjs (same start-up, same touch helpers), kept apart so it can run by itself.
+// End-to-end check of fog by the room and "See as players" in the redesigned chrome (``), on phone viewports.
+//   npm run build && node scripts/e2e-fog.mjs
+// A companion of e2e-shell.mjs (same start-up, same touch helpers), kept apart so it can run by itself.
 import { spawn } from 'node:child_process';
 import { createRequire } from 'node:module';
 
@@ -32,7 +32,7 @@ async function join(name, room, viewport) {
   const page = await (await browser.newContext({ ...devices['iPhone 13'], viewport })).newPage();
   page.setDefaultTimeout(30000 * SLOW);
   page.on('pageerror', (e) => { console.log('pageerror', name, e.stack ?? e.message); done(1); });
-  await page.goto(`http://localhost:${PORT}/?ui=2#room=${room}&relays=ws://localhost:${RELAY}`);
+  await page.goto(`http://localhost:${PORT}/#room=${room}&relays=ws://localhost:${RELAY}`);
   await page.fill('#name', name);
   await page.tap('#join');
   await page.waitForSelector('#app .dock .slot');

@@ -1,4 +1,4 @@
-// End-to-end check of one table with two seats, in the new chrome: Ada and Bo in two desktop
+// End-to-end check of one table with two seats, in the chrome: Ada and Bo in two desktop
 // browsers, synced through a local relay. Presence, building and stacking, dice (picked up,
 // thrown, the same result for everyone, in secret), chat, minis and how they feel, and the GM's
 // side of the table: who may move what, hit points, hidden minis, turn order, fog, rulers,
@@ -60,7 +60,7 @@ const carry = async (page, H, id) => {
 // ---- two seats at one table ----
 assert(await ok(a, () => window.__ct.net.peers.size === 1) && await ok(b, () => window.__ct.net.peers.size === 1), 'players see each other');
 assert(await a.evaluate(() => !document.querySelector('#tools, #menu, #ring, #top') && window.__ct.session.full()) && await b.evaluate(() => window.__ct.session.full())
-  && await dockIs(b, 'build,fight,dice,quick,tools,table'), 'at a table without a GM both have every power, and the new chrome');
+  && await dockIs(b, 'build,fight,dice,quick,tools,table'), 'at a table without a GM both have every power, and the chrome');
 await open(b, 'table');
 const people = await b.evaluate(() => [...document.querySelectorAll('.drawer .person')].map((p) => p.textContent).sort().join('|'));
 assert(people === 'Ada|Bo (you)', `Table lists who is here (${people})`);

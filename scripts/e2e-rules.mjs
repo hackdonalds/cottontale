@@ -1,4 +1,4 @@
-// End-to-end check of the engine under the new chrome: two seats at one table, synced through a
+// End-to-end check of the engine under the chrome: two seats at one table, synced through a
 // local relay. The GM (Ada) holds a phone upright and uses her fingers; the player (Bo) sits at
 // a desktop with a mouse. Carried over from the middle of scripts/e2e.mjs (which drove the old
 // chrome): game systems and their character sheets, the scripts a system brings, breaking,
@@ -532,7 +532,7 @@ await section('atmosphere', async () => {
   await chip('Day');
   await chip('Silence');
   await closeDrawer(a);
-  await a.evaluate(() => { window.__ct.store.set('at:season', 'summer'); window.__ct.store.set('at:glow', 1); }); // (season and firelight have no control of their own in the new chrome, only a theme's: put back by hand)
+  await a.evaluate(() => { window.__ct.store.set('at:season', 'summer'); window.__ct.store.set('at:glow', 1); }); // (season and firelight have no control of their own in the chrome, only a theme's: put back by hand)
   assert(await ok(b, () => { const s = window.__ct.store; return s.get('at:sky') === 'day' && s.get('at:amb') === 'off' && s.get('at:season') === 'summer'; }), 'Day and Silence on the Quick board put the mood back');
 });
 

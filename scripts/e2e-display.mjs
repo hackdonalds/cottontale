@@ -1,6 +1,6 @@
-// End-to-end check of the table screen (`?ui=2&display=1`, src/ui/display.ts): a GM on a
+// End-to-end check of the table screen (`?display=1`, src/ui/display.ts): a GM on a
 // phone, and a TV that opens the same table as its screen.
-//   npm run build && node scripts/e2e2-display.mjs
+//   npm run build && node scripts/e2e-display.mjs
 import { spawn } from 'node:child_process';
 import { createRequire } from 'node:module';
 
@@ -34,7 +34,7 @@ console.log('table screen: a GM on a phone 360x640, a screen 1280x720');
 // ---- the GM, on a phone ----
 const p = await (await browser.newContext({ ...devices['iPhone 13'], viewport: { width: 360, height: 640 } })).newPage();
 watch(p, 'gm');
-await p.goto(`http://localhost:${PORT}/?ui=2${where}`);
+await p.goto(`http://localhost:${PORT}/${where}`);
 await p.fill('#name', 'Mo');
 await p.tap('#join');
 await p.waitForSelector('#app .dock .slot');
@@ -46,9 +46,9 @@ await settle(400);
 // ---- the screen: straight in from the link ----
 const d = await (await browser.newContext({ viewport: { width: 1280, height: 720 } })).newPage();
 watch(d, 'screen');
-await d.goto(`http://localhost:${PORT}/?ui=2&display=1${where}`);
+await d.goto(`http://localhost:${PORT}/?display=1${where}`);
 await d.waitForFunction(() => !!window.__ct?.session);
-assert(await d.evaluate(() => document.querySelector('#lobby').hidden && window.__ct.session.display && window.__ct.session.name === 'Table screen'), 'a screen gets in from its link alone: no lobby, no name asked');
+assert(await d.evaluate(() => !document.querySelector('#welcome') && window.__ct.session.display && window.__ct.session.name === 'Table screen'), 'a screen gets in from its link alone: no lobby, no name asked');
 assert(await d.evaluate(() => new URLSearchParams(location.search).get('display') === '1' && location.hash.includes('room=')), 'and its address still opens it as a screen after a reload');
 await d.waitForFunction(() => [...window.__ct.store.keys('m:')].length === 3 && window.__ct.session.gmIds().length === 1);
 const chrome = await d.evaluate(() => ({
@@ -117,7 +117,7 @@ const link = await p.evaluate(() => {
   const small = [...document.querySelectorAll('.drawer .screenlink button, .drawer .chips button')].filter((b) => { const q = b.getBoundingClientRect(); return q.height && (q.height < 44 || q.right > innerWidth + 0.5); }).map((b) => b.textContent);
   return { url: box?.querySelector('.url')?.textContent ?? '', qr: r ? [Math.round(r.width), Math.round(r.height), qr.width] : null, dark, small, inside: r ? r.left >= 0 && r.right <= innerWidth : false };
 });
-assert(link.url === `http://localhost:${PORT}/?ui=2&display=1${where}`, `Table screen shows the link to open on the TV (${link.url})`);
+assert(link.url === `http://localhost:${PORT}/?display=1${where}`, `Table screen shows the link to open on the TV (${link.url})`);
 assert(!!link.qr && link.qr[0] >= 150 && link.qr[0] === link.qr[1] && link.inside && link.dark > 200, `and a QR code of it, big enough to scan (${link.qr}, ${link.dark} dark squares)`);
 assert(link.small.length === 0, `its buttons are finger-sized and on the screen (${link.small})`);
 if (SHOTS) await p.screenshot({ path: `${SHOTS}/gm-table-screen.png` });

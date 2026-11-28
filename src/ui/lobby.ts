@@ -1,4 +1,4 @@
-// The lobby of the new chrome (`?ui=2`): who you are, and which table. Plain words, one
+// The lobby: who you are, and which table. Plain words, one
 // decision a screen. Opened from an invite link there is nothing to decide: a name, a colour,
 // Join. Otherwise there are two things to do, start a table or join one, and the table this
 // device sat at last is one tap away. What only a few people ever need (the table's code, the
@@ -35,11 +35,6 @@ export const MIN_CODE = 6;
 type Step = 'home' | 'join' | 'invite';
 
 export function mountLobby(): void {
-  // The old form steps aside, and gives up its ids: there is one name field and one Join button.
-  const old = document.getElementById('lobby')!;
-  old.hidden = true;
-  old.replaceChildren();
-
   const hash = new URLSearchParams(location.hash.slice(1));
   const invited = hash.get('room')?.trim() ?? '', last = ls.get('lastRoom') ?? '';
   let step: Step = invited ? 'invite' : 'home', busy = false;

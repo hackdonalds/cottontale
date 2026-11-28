@@ -1,6 +1,6 @@
-// End-to-end check of the search at the top of the Table drawer (`?ui=2`, src/ui/tableSearch.ts),
-// on phone viewports. Modelled on e2e2.mjs, and meant to be folded into it.
-//   npm run build && node scripts/e2e2-search.mjs
+// End-to-end check of the search at the top of the Table drawer (``, src/ui/tableSearch.ts),
+// on phone viewports. Modelled on e2e-shell.mjs, and meant to be folded into it.
+//   npm run build && node scripts/e2e-search.mjs
 import { spawn } from 'node:child_process';
 import { createRequire } from 'node:module';
 
@@ -32,20 +32,20 @@ async function join(name, room, viewport) {
   const page = await (await browser.newContext({ ...devices['iPhone 13'], viewport })).newPage();
   page.setDefaultTimeout(30000 * SLOW);
   page.on('pageerror', (e) => { console.log('pageerror', name, e.stack ?? e.message); done(1); });
-  await page.goto(`http://localhost:${PORT}/?ui=2#room=${room}&relays=ws://localhost:${RELAY}`);
+  await page.goto(`http://localhost:${PORT}/#room=${room}&relays=ws://localhost:${RELAY}`);
   await page.fill('#name', name);
   await page.tap('#join');
   await page.waitForSelector('#app .dock .slot');
   return page;
 }
 
-/** What a page needs for these checks: the helpers of e2e2.mjs, and a few for the search. */
+/** What a page needs for these checks: the helpers of e2e-shell.mjs, and a few for the search. */
 function on(p, label) {
   const settle = (ms = 150) => p.waitForTimeout(ms * SLOW);
   const slots = () => p.evaluate(() => [...document.querySelectorAll('#app .dock .slot')].map((b) => b.dataset.slot).join());
   const slot = async (id) => { await p.tap(`#app .dock [data-slot="${id}"]`); await settle(); };
   const shot = async (name) => { if (SHOTS) await p.screenshot({ path: `${SHOTS}/${label}-search-${name}.png` }); };
-  /** Nothing overlaps or leaves the screen, every target is big enough, the dock holds at most six (e2e2.mjs), and nothing in the drawer is wider than it. */
+  /** Nothing overlaps or leaves the screen, every target is big enough, the dock holds at most six (e2e-shell.mjs), and nothing in the drawer is wider than it. */
   const layout = () => p.evaluate(() => {
     const bad = [];
     const boxes = [...document.querySelectorAll('#app .dock, #app .undo:not([hidden]), #app .drawer:not([hidden]), #app .turn:not([hidden])')].map((e) => ({ id: e.className, r: e.getBoundingClientRect() }));
@@ -110,7 +110,7 @@ for (const [label, viewport] of [['portrait', { width: 360, height: 640 }], ['la
   assert(await drawer() === 'table' && await p.evaluate(() => document.querySelector('#app .drawer .body').firstElementChild.matches('.cmd-q')), 'Table opens with a search field at the top');
   assert(await sections() && !(await rows()).length, 'with nothing typed the drawer shows its sections');
   await fits('table, nothing typed');
-  // What e2e2.mjs asks of this drawer still holds with the field above it: the list of pages, and a tap on one.
+  // What e2e-shell.mjs asks of this drawer still holds with the field above it: the list of pages, and a tap on one.
   assert(await p.evaluate(() => [...document.querySelectorAll('.drawer .rowlink')].filter((b) => b.offsetParent).length >= 4), 'the sections still list the pages for getting a table ready');
   await p.tap('.drawer .rowlink:has-text("Theme")');
   await settle(300);

@@ -19,7 +19,7 @@ export interface PrepApp {
   full(): boolean;
   /** A line in the chat log, for this device only. */
   say(html: string): void;
-  /** The themes on offer, the one the table has, and what tapping one does (see renderThemes in main.ts). */
+  /** The themes on offer, the one the table has, and what tapping one does (session.pickTheme). */
   themes(): GameTheme[];
   theme(): GameTheme | null;
   pickTheme(t: GameTheme): void;

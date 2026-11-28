@@ -17,21 +17,6 @@
 <body>
   <canvas id="c"></canvas>
 
-  <form id="lobby" class="panel" autocomplete="off">
-    <h1>🐇 Cottontale</h1>
-    <p class="sub">A little 3D tabletop for family adventures. Peer-to-peer over Nostr, end-to-end encrypted.</p>
-    <label>Your name <input id="name" maxlength="24" required placeholder="e.g. Dad the Dungeon Master" /></label>
-    <label>Your colour <span id="colors" class="swatches"></span></label>
-    <label>Table code
-      <span class="row"><input id="code" required minlength="6" spellcheck="false" /><button type="button" id="newcode" title="New random code">🎲</button></span>
-    </label>
-    <p class="hint">Everyone who enters the same code sits at the same table. Keep it secret — it is also the encryption key.</p>
-    <details>
-      <summary>Relays</summary>
-      <textarea id="relays" rows="3" spellcheck="false"></textarea>
-    </details>
-    <button class="primary" id="join">Sit down at the table</button>
-  </form>
 
   <!-- The icon set: one stroke weight, drawn on a 24 grid. Used as <svg><use href="#i-name"/></svg>. -->
   <svg id="icons" aria-hidden="true">
@@ -101,182 +86,9 @@
     <symbol id="i-chat" viewBox="0 0 24 24"><path d="M4.500 6.500a2 2 0 0 1 2-2h11a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H11l-4.500 3.500V16.500a2 2 0 0 1-2-2z"/></symbol>
     <symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 3v2.500M12 18.500V21M3 12h2.500M18.500 12H21M5.600 5.600l1.800 1.800M16.600 16.600l1.800 1.800M5.600 18.400l1.800-1.800M16.600 7.400l1.800-1.800"/></symbol>
   </svg>
+  <!-- What the chrome (src/app.ts) does not build itself: the character sheet and the rules picker (src/ui/sheet.ts),
+       the roll toast, and the full-screen pages (src/ui/prep.ts). Everything else is made in src/ui. -->
   <div id="hud" hidden>
-    <div id="top" class="panel">
-      <b>🐇</b>
-      <span id="status" title="Relay connections">●</span>
-      <span id="players"></span>
-      <span class="grow"></span>
-      <!-- Two ways of being at the table: playing on it, or building it. -->
-      <span id="modes" data-gm>
-        <button data-mode="play"><svg><use href="#i-play"/></svg>Play</button>
-        <button data-mode="build"><svg><use href="#i-cube"/></svg>Build</button>
-        <button data-mode="prep" title="Prep: theme, packs, import, rules, sound" aria-label="Prep"><svg><use href="#i-book"/></svg><span>Prep</span></button>
-      </span>
-      <button id="menuBtn" title="Menu" aria-label="Menu"><svg><use href="#i-menu"/></svg></button>
-      <div id="menu" class="panel" hidden>
-        <button id="invite"><svg><use href="#i-link"/></svg>Invite someone</button>
-        <button data-act="gm"></button>
-        <button data-act="los" data-gm></button>
-        <button data-act="boards"><svg><use href="#i-map"/></svg>Boards</button>
-        <button data-act="atmo"><svg><use href="#i-moon"/></svg>Atmosphere &amp; sound</button>
-        <button data-act="rules"><svg><use href="#i-sheet"/></svg>Rules</button>
-        <button data-act="ambient"></button>
-        <button data-act="follow"></button>
-        <button data-act="redo" data-gm><svg><use href="#i-redo"/></svg>Redo</button>
-        <button data-act="gen" data-gm><svg><use href="#i-spark"/></svg>Generate a scene</button>
-        <button data-act="meadow" data-gm><svg><use href="#i-house"/></svg>Add a starter scene</button>
-        <button data-act="export"><svg><use href="#i-save"/></svg>Export table</button>
-        <button data-act="import" data-gm><svg><use href="#i-open"/></svg>Import table</button>
-        <button data-act="clear" data-gm><svg><use href="#i-trash"/></svg>Clear table</button>
-        <button data-act="leave"><svg><use href="#i-door"/></svg>Leave</button>
-        <p class="hint" id="help"></p>
-      </div>
-    </div>
-
-    <!-- Turn order: who acts now, who is next. Shown to everyone while a fight is on. -->
-    <div id="strips">
-    <!-- The GM is looking at a board the players are not on. -->
-    <div id="prep" class="panel" hidden>
-      <span id="prepText" class="grow"></span>
-      <button id="prepGo" title="Bring everyone to this board"><svg><use href="#i-play"/></svg>Bring everyone</button>
-      <button id="prepBack" title="Back to the players' board" aria-label="Back to the players' board"><svg><use href="#i-undo"/></svg></button>
-    </div>
-    <div id="init" class="panel" hidden>
-      <span id="round"></span>
-      <span id="order"></span>
-      <button id="nextTurn" title="End turn" aria-label="End turn">⏭️</button>
-      <button id="endFight" title="End the fight" aria-label="End the fight" data-gm><svg><use href="#i-x"/></svg></button>
-    </div>
-    </div>
-
-    <!-- Cutaway: hide everything above a floor to look inside buildings. -->
-    <div id="floors" class="panel">
-      <button id="floorUp" title="Show more floors" aria-label="Show more floors"><svg><use href="#i-up"/></svg></button>
-      <button id="floorAuto" title="Follow the selected mini" aria-label="Cutaway height"></button>
-      <button id="floorDown" title="Hide upper floors" aria-label="Hide upper floors"><svg><use href="#i-down"/></svg></button>
-    </div>
-
-    <!-- Build mode: erase and undo, always in reach on the right edge. -->
-    <div id="edits" class="panel" hidden data-gm>
-      <button id="erase" title="Erase" aria-label="Erase"><svg><use href="#i-erase"/></svg></button>
-      <button id="undo" title="Undo" aria-label="Undo"><svg><use href="#i-undo"/></svg></button>
-    </div>
-
-    <!-- The actions for the selected piece sit around the piece itself, not in a panel over the table. -->
-    <div id="ring" hidden></div>
-
-    <!-- Bottom dock: everything a thumb needs. Stacks so panels can never overlap. -->
-    <div id="dock">
-      <div id="palette" class="panel" hidden></div>
-
-      <div id="minipanel" class="panel" hidden>
-        <span class="row">
-          <input id="miniName" maxlength="20" placeholder="Name" enterkeyhint="done" />
-          <button id="miniRot" title="Turn" aria-label="Turn"><svg><use href="#i-turn"/></svg></button>
-          <button id="miniSize" title="Size" aria-label="Size"><svg><use href="#i-grow"/></svg></button>
-          <button id="miniDel" title="Remove" aria-label="Remove" data-gm><svg><use href="#i-trash"/></svg></button>
-        </span>
-        <span class="row stats">
-          <span class="glyph" style="color:#ff6b7a"><svg><use href="#i-heart"/></svg></span>
-          <button id="hpDown" aria-label="Lose a hit point">−</button>
-          <input id="hp" type="number" inputmode="numeric" placeholder="HP" aria-label="Hit points" />
-          <span>/</span>
-          <input id="mhp" type="number" inputmode="numeric" placeholder="max" aria-label="Maximum hit points" />
-          <button id="hpUp" aria-label="Gain a hit point">+</button>
-          <span class="glyph"><svg><use href="#i-flag"/></svg></span>
-          <input id="ini" type="number" inputmode="numeric" placeholder="init" aria-label="Initiative" title="Initiative: give a number to join the turn order" />
-        </span>
-        <span class="row">
-          <button id="miniFly" title="Flying height" aria-label="Flying height"></button>
-          <button id="miniHide" title="Hide from players" aria-label="Hide from players" data-gm></button>
-          <select id="miniOwner" title="Who may move it" aria-label="Who may move it" data-gm></select>
-          <button id="miniMore" title="More stats" aria-label="More stats"><svg><use href="#i-list"/></svg></button>
-          <button id="miniSheet" title="Character sheet" aria-label="Character sheet"><svg><use href="#i-sheet"/></svg></button>
-        </span>
-        <span id="stats" hidden>
-          <input class="st" maxlength="14" placeholder="AC 15" aria-label="Stat 1" />
-          <input class="st" maxlength="14" placeholder="Speed 30" aria-label="Stat 2" />
-          <input class="st" maxlength="14" placeholder="Stat" aria-label="Stat 3" />
-          <input class="st" maxlength="14" placeholder="Stat" aria-label="Stat 4" />
-        </span>
-        <span id="miniColors" class="swatches"></span>
-      </div>
-
-      <div id="start" class="panel" hidden>
-        <span class="row"><b class="grow">An empty table. Start with…</b><button id="startX" title="Not now" aria-label="Not now"><svg><use href="#i-x"/></svg></button></span>
-        <div class="choices">
-          <button data-start="meadow"><svg><use href="#i-house"/></svg>A starter scene</button>
-          <button data-start="gen"><svg><use href="#i-spark"/></svg>A random scene</button>
-          <button data-start="theme"><svg><use href="#i-moon"/></svg>A theme</button>
-          <button data-start="invite"><svg><use href="#i-link"/></svg>Inviting players</button>
-        </div>
-      </div>
-
-      <div id="tools" class="panel">
-        <button data-tool="move" data-in="play" title="Move minis · hold to ping"><svg><use href="#i-hand"/></svg>Move</button>
-        <button data-tool="ruler" data-in="play" title="Measure"><svg><use href="#i-ruler"/></svg>Measure</button>
-        <button data-tool="fog" data-in="play" title="Fog: hide areas from players" data-gm data-gmonly><svg><use href="#i-fog"/></svg>Fog</button>
-        <button id="logToggle" data-in="play" title="Dice &amp; chat"><svg><use href="#i-dice"/></svg>Dice</button>
-        <button id="sheetBtn" data-in="play" title="Character sheet"><svg><use href="#i-sheet"/></svg>Sheet</button>
-        <button data-cat="land" data-in="build" title="Shape and paint the ground"><svg><use href="#i-hill"/></svg>Land</button>
-        <button data-cat="walls" data-in="build" title="Walls, rooms and building blocks"><svg><use href="#i-wall"/></svg>Walls</button>
-        <button data-cat="things" data-in="build" title="Furniture, nature and dungeon dressing"><svg><use href="#i-chair"/></svg>Things</button>
-        <button data-cat="figures" data-in="build" title="Add minis"><svg><use href="#i-pawn"/></svg>Figures</button>
-        <button data-cat="scenes" data-in="build" title="Generate, copy and paste"><svg><use href="#i-spark"/></svg>Scenes</button>
-      </div>
-    </div>
-
-    <div id="boards" class="panel sheet closed">
-      <span class="row"><b class="grow"><svg><use href="#i-map"/></svg>Boards</b><button data-close aria-label="Close"><svg><use href="#i-x"/></svg></button></span>
-      <div id="boardList"></div>
-      <span class="row" data-gm>
-        <button id="boardNew" class="grow">＋ New board</button>
-        <button id="boardCopy" class="grow">⧉ Copy this one</button>
-      </span>
-    </div>
-
-    <div id="gen" class="panel sheet closed">
-      <span class="row"><b class="grow"><svg><use href="#i-spark"/></svg>Generate a scene</b><button data-close aria-label="Close"><svg><use href="#i-x"/></svg></button></span>
-      <div id="genThemes" class="choices"></div>
-      <div id="genSliders"></div>
-      <span class="row">
-        <button id="genGo" class="primary grow">Build it</button>
-        <button id="genAgain" class="grow"><svg><use href="#i-dice"/></svg>Another</button>
-      </span>
-      <div id="genRooms"></div>
-      <p class="hint">Recent — tap to bring one back. Building replaces the last scene; Undo brings it back.</p>
-      <div id="genRecent" class="choices"></div>
-    </div>
-
-    <!-- The library: search, and every piece of the Build category in a grid (see src/ui/hotbar.ts). -->
-    <div id="lib" class="panel sheet closed" data-gm>
-      <span class="row">
-        <input id="libQ" class="grow" type="search" maxlength="40" placeholder="Search" aria-label="Search the library" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="search" />
-        <button id="libPin" title="Pin favourites: tap pieces to pin them" aria-label="Pin favourites: tap pieces to pin them"><svg><use href="#i-star"/></svg></button>
-        <button data-close aria-label="Close"><svg><use href="#i-x"/></svg></button>
-      </span>
-      <div id="libGrid"></div>
-    </div>
-
-    <div id="atmo" class="panel sheet closed">
-      <span class="row"><b class="grow"><svg><use href="#i-moon"/></svg>Atmosphere</b><button data-close aria-label="Close"><svg><use href="#i-x"/></svg></button></span>
-      <div id="themes" class="choices"></div>
-      <p class="hint" id="themeHint">Theme — sets the mood in one tap and brings its pieces to the front of the library</p>
-      <div id="skies" class="choices"></div>
-      <p class="hint">Season — trees turn, blossom and stand bare</p>
-      <div id="seasons" class="choices"></div>
-      <label class="slider"><span>Firelight</span><input id="glow" type="range" min="0" max="2" step="0.25" aria-label="How strongly fires and torches light the table" /></label>
-      <p class="hint">Firelight — how strongly torches, fires and crystals light the table</p>
-      <p class="hint">Soundscape — the GM picks it for the whole table</p>
-      <div id="scapes" class="choices"></div>
-      <p class="hint" id="sndState" role="status" hidden></p>
-      <div id="sfx" class="choices" hidden></div>
-      <button id="soundOn"></button>
-      <button id="hapticsOn" hidden></button>
-    </div>
-
-    <!-- The table's game system (src/ui/sheet.ts): the sheet is drawn from the system's schema. -->
     <div id="sheet" class="panel sheet closed">
       <span class="row"><b class="grow"><svg><use href="#i-sheet"/></svg><span id="sheetName"></span></b><button data-close aria-label="Close"><svg><use href="#i-x"/></svg></button></span>
       <div id="sheetBody"></div>
@@ -286,20 +98,7 @@
       <p class="hint">The game this table plays: its character sheets, dice and conditions. The GM picks it for everyone.</p>
       <div id="rulesList"></div>
     </div>
-
-    <div id="log" class="panel sheet closed">
-      <div id="msgs"></div>
-      <span class="row"><p id="hand" class="hint grow"></p><button id="shake" title="Shake the phone to throw" aria-label="Shake the phone to throw" hidden><svg><use href="#i-buzz"/></svg></button><button id="boulder" title="Boulder trap: press on the table and flick to roll it" data-gm data-gmonly>🪨 Boulder</button><button id="secret" title="Roll in secret" aria-label="Roll in secret" data-gm data-gmonly>🙈</button></span>
-      <div id="dice">
-        <button data-d="2" title="Flip a coin">coin</button><button data-d="4">d4</button><button data-d="6">d6</button><button data-d="8">d8</button><button data-d="10">d10</button>
-        <button data-d="12">d12</button><button data-d="20">d20</button><button data-d="100">d100</button>
-        <button id="diceClear" title="Put the dice back" aria-label="Put the dice back"><svg><use href="#i-x"/></svg></button>
-      </div>
-      <form id="chat"><input id="chatIn" maxlength="300" placeholder="Say something… /r 2d6+3 · /w name hi" autocomplete="off" enterkeyhint="send" /></form>
-    </div>
     <div id="toast"></div>
-
-    <!-- Prep: full-screen pages, one at a time (see src/ui/prep.ts). -->
     <div id="prepPages" role="dialog" aria-modal="true" aria-labelledby="prepTitle" hidden>
       <div id="prepBar">
         <button id="prepPageBack" title="Back" aria-label="Back"><svg><use href="#i-back"/></svg></button>
@@ -308,7 +107,6 @@
       <div id="prepBody"></div>
     </div>
   </div>
-  <input type="file" id="file" accept="application/json" hidden />
   <script type="module" src="/src/main.ts"></script>
 </body>
 </html>

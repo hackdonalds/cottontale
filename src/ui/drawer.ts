@@ -1,4 +1,4 @@
-// The drawer: the one sheet of the new chrome. It sits on the dock (beside the rail on a
+// The drawer: the one sheet of the chrome. It sits on the dock (beside the rail on a
 // phone held sideways), holds one thing at a time, and never stacks: opening another swaps
 // what it shows. Half height by default, so the table keeps most of the screen; `full` is for
 // lists and forms. A touch on the table puts it away, unless what it shows is meant to stay

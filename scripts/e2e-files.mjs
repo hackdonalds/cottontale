@@ -1,4 +1,4 @@
-// End-to-end check of the GM's own files, on the new chrome (src/app.ts): files without a server
+// End-to-end check of the GM's own files, on the chrome (src/app.ts): files without a server
 // (src/blob.ts), the table's own sounds (Prep → Sound, the Quick drawer), the GM's own pieces
 // (Prep → Import and Packs: pictures as standees) and 3D models, and the library that shows them.
 // Carried over from the last quarter of scripts/e2e.mjs, which drove the old chrome (`?ui=1`).
