@@ -124,12 +124,9 @@ for (const [label, viewport] of [['portrait', { width: 360, height: 640 }], ['la
     return bad;
   }, share);
   const fits = async (what, share = 0.8) => { const bad = await layout(share); assert(!bad.length, `${what}: layout holds${bad.length ? ` — ${bad.join('; ')}` : ''}`); await shot(what.replace(/\W+/g, '-')); };
-  /** Arm Select area from Make: the way in with nothing selected. */
-  const arm = async () => {
-    await slot('make');
-    await p.tap('#app .drawer button:has-text("Select an area")');
-    await settle();
-  };
+  /** Arm Select, the tool of Build that drags out an area. */
+  const arm = async () => { await slot('area'); };
+  const caption = () => p.evaluate(() => document.querySelector('#app .caption').textContent);
   /** One finger, corner to corner of the area, on the ground. */
   const drag = async () => dragTo(await at(X0 + 0.3, 1, Z0 + 0.3), await at(X1 + 0.7, 1, Z1 + 0.7), 12);
 
@@ -144,14 +141,11 @@ for (const [label, viewport] of [['portrait', { width: 360, height: 640 }], ['la
   for (const c of [await at(X0 + 0.3, 1, Z0 + 0.3), await at(X1 + 0.7, 1, Z1 + 0.7)]) assert(reach(c), `a corner of the area is within reach (${c.map(Math.round)})`);
 
   // ---- arming it ----
-  assert(await slots() === 'play,pieces,make,shape,erase,table', `Build with nothing selected still has six slots (${await slots()})`);
-  await slot('make');
-  await fits('make open', 0.45);
-  await p.tap('#app .drawer button:has-text("Select an area")');
-  await settle();
+  assert(await slots() === 'play,area,place,land,erase,table', `Build with nothing selected still has six slots (${await slots()})`);
+  await slot('area');
   let s = await st();
-  assert(s.area && s.tool === 'pick' && s.drawer === null && await slots() === 'area,done', `Select an area, in Make, arms it: the drawer goes and the dock says so (${await slots()})`);
-  assert(/Drag over/.test(s.notice), `a notice says what to do (${s.notice})`);
+  assert(s.area && s.tool === 'pick' && s.drawer === null && await slots() === 'play,area,place,land,erase,table' && await p.evaluate(() => document.querySelector('[data-slot="area"]').classList.contains('on')), `Select arms it, lit in its place (${await slots()})`);
+  assert(/Drag over/.test(await caption()), `the caption says what to do (${await caption()})`);
   await fits('area armed');
 
   // ---- two fingers are the camera: nothing is selected, nothing is edited ----
@@ -251,17 +245,17 @@ for (const [label, viewport] of [['portrait', { width: 360, height: 640 }], ['la
   await settle();
   s = await st();
   assert(s.picked.length === inside.length + 4 && s.picked.includes('b:2,0,1'), `With the ground, in More, takes the ground under the pieces as well (${s.picked.length})`);
-  await p.tap('#app .drawer button:has-text("Select area")');
-  await settle();
+  await slot('done');
+  await slot('area');
   s = await st();
-  assert(s.area && !s.picked.length && s.drawer === null && await slots() === 'area,done', 'Select area, in More, starts another');
+  assert(s.area && !s.picked.length && s.drawer === null, 'Done, then Select, starts another');
   await drag();
   assert([...(await st()).picked].sort().join() === inside.join(), 'and the same drag selects the same pieces');
 
   // ---- Delete: all of it, one step ----
   await slot('remove');
   s = await st();
-  assert(s.n === scene.n - inside.filter((k) => k.startsWith('b:')).length && !s.picked.length && (await get('b:2,1,1')) === null && (await get('b:3,1,0')) === null && await slots() === 'play,pieces,make,shape,erase,table', 'Delete removes all of it without asking, and the dock goes back');
+  assert(s.n === scene.n - inside.filter((k) => k.startsWith('b:')).length && !s.picked.length && (await get('b:2,1,1')) === null && (await get('b:3,1,0')) === null && await slots() === 'play,area,place,land,erase,table', 'Delete removes all of it without asking, and the dock goes back');
   await undo();
   assert(await dump() === table0, 'because one Undo brings all of it back');
 
@@ -294,9 +288,9 @@ for (const [label, viewport] of [['portrait', { width: 360, height: 640 }], ['la
   await tapAt(empty);
   s = await st();
   assert(!s.picked.length && s.area && /Nothing stands there/.test(s.notice), `an area with nothing in it says so, and waits for another (${s.notice})`);
-  await slot('done');
+  await slot('area');
   s = await st();
-  assert(!s.area && s.tool === 'pick' && await slots() === 'play,pieces,make,shape,erase,table' && await dump() === table0, 'Done puts it away, and the table is as it was');
+  assert(!s.area && s.tool === 'pick' && await slots() === 'play,area,place,land,erase,table' && await dump() === table0, 'Select tapped again puts it away, and the table is as it was');
   // With it away, one finger is the camera again.
   const cam1 = await cam();
   await dragTo([viewport.width * 0.25, viewport.height * 0.2], [viewport.width * 0.45, viewport.height * 0.3]);

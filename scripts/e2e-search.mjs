@@ -183,7 +183,7 @@ for (const [label, viewport] of [['portrait', { width: 360, height: 640 }], ['la
   assert(found[0]?.id === 'act:fog' && found.some((r) => r.id === 'act:reveal') && found.some((r) => r.id === 'set:los'), `"fog" finds the brush, Reveal all and line of sight (${found.map((r) => r.id).join()})`);
   await type('board');
   found = await rows();
-  assert(found.some((r) => r.id === 'act:newBoard') && found.some((r) => r.id === 'act:copyBoard') && found.some((r) => r.id === 'act:quick'), `"board" finds the board actions (${found.map((r) => r.id).join()})`);
+  assert(found.some((r) => r.id === 'act:newBoard') && found.some((r) => r.id === 'act:copyBoard') && found.some((r) => r.id === 'act:clear'), `"board" finds the board actions (${found.map((r) => r.id).join()})`);
   await fits('results for board');
 
   // ---- a dock action from anywhere: the ruler comes out with its dock ----
@@ -193,7 +193,7 @@ for (const [label, viewport] of [['portrait', { width: 360, height: 640 }], ['la
   now = await st();
   assert(await drawer() === null && now.tool === 'ruler' && await slots() === 'line,circle,cone,blast,done', `the ruler is out, with its own dock (${now.tool}: ${await slots()})`);
   await slot('done');
-  assert(await slots() === 'build,fight,dice,quick,tools,table', `Done puts it away (${await slots()})`);
+  assert(await slots() === 'build,dice,ruler,fog,fight,table', `Done puts it away (${await slots()})`);
 
   // ---- a drawer opened from the search takes the Table's place ----
   await slot('table');

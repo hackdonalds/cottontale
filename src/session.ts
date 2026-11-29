@@ -547,7 +547,10 @@ export async function startSession({ canvas, name, code, relays, color: myColor,
     const b = board.brush;
     if (BLOCKS[b]) return { key: `b_${b}`, name: BLOCKS[b].name };
     if (PROPS[b]) return { key: `p_${b}`, name: PROPS[b].name };
-    const tools: Record<string, string> = { erase: 'Erase', room: 'Room', raise: 'Raise', lower: 'Lower', level: 'Level', grow: 'Grow', copy: 'Copy', paste: 'Paste', light: 'Light', pour: LOOSE[pourKind]?.name ?? 'Scatter' };
+    if (b === 'room') return { key: board.roomTimber ? 't_timber' : 't_room', name: board.roomTimber ? 'Timber room' : 'Stone room' };
+    if (b === 'pour') return { key: `t_pour_${pourKind}`, name: LOOSE[pourKind]?.name ?? 'Scatter' };
+    if (b === 'paste') return { key: 't_paste', name: 'Copied area' };
+    const tools: Record<string, string> = { erase: 'Erase', raise: 'Raise', lower: 'Lower', level: 'Flatten', paint: 'Paint', grow: 'Plants', copy: 'Copy', light: 'Light' };
     return { key: null, name: tools[b] ?? 'Piece' };
   }
   // Pieces that arrive in a pack (see registry.ts) may leave again, and take what is in hand with them.
@@ -605,10 +608,9 @@ export async function startSession({ canvas, name, code, relays, color: myColor,
   }
   /** Select by area: one finger drags a rectangle on the table, and everything standing in it is selected. */
   function selectArea(on = true): void {
-    if (on && !full()) return;
+    if (on && !build()) return;
     if (on && board.tool !== 'pick') setTool('pick');
     board.pickArea(on);
-    if (board.areaPick) sys('Drag over the pieces to select.');
     later();
   }
   /** Take the ground under the selected pieces as well: everything in their columns, from the bottom up. */
@@ -804,7 +806,7 @@ export async function startSession({ canvas, name, code, relays, color: myColor,
     const g = gms(store), present = [meId, ...[...net.peers.keys()].map(pid)];
     if (!on) { store.set(`gm:${meId}`, null); return true; }
     if (g.includes(meId)) return true;
-    if (g.some((id) => present.includes(id))) { sys('This table already has a GM. They can step down from Table → People.'); return false; }
+    if (g.some((id) => present.includes(id))) { sys('This table already has a GM. They can step down from Menu → People.'); return false; }
     // Take over from GMs who are away, so a table can never get stuck without one.
     for (const id of g) store.set(`gm:${id}`, null);
     store.set(`gm:${meId}`, true);

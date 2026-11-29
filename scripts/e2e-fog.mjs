@@ -115,11 +115,10 @@ for (const [label, viewport] of [['portrait', { width: 360, height: 640 }], ['la
   await settle(600);
 
   // ---- the fog tool brings its own dock ----
-  await slot('tools');
-  await p.tap('.drawer button:has-text("Fog")');
-  await settle();
-  assert(await p.evaluate(() => window.__ct.board.tool === 'fog') && await slots() === 'fogHide,fogShow,revealAll,asPlayers,done', `fog brings its own dock, with As players in it (${await slots()})`);
-  assert(/room/i.test(await said()), `and a line says a tap takes a room (${await said()})`);
+  await slot('fog');
+  assert(await p.evaluate(() => window.__ct.board.tool === 'fog') && await slots() === 'fogHide,fogShow,revealAll,asPlayers,done', `Fog, a tool of Play, brings its own dock, with As players in it (${await slots()})`);
+  const cap = await p.evaluate(() => document.querySelector('#app .caption').textContent);
+  assert(/room/i.test(cap), `and the caption says a tap takes a room (${cap})`);
   await fits('fog tool');
 
   // ---- a tap hides the whole room, as one step ----
@@ -210,7 +209,7 @@ for (const [label, viewport] of [['portrait', { width: 360, height: 640 }], ['la
   await slot('done');
   await settle(300);
   v = await p.evaluate(() => ({ on: window.__ct.board.previewing, tool: window.__ct.board.tool, wolf: window.__ct.board.minis.get('start-wolf').group.visible }));
-  assert(!v.on && v.tool === 'move' && v.wolf && await slots() === 'build,fight,dice,quick,tools,table', `putting the tool away ends it (${JSON.stringify(v)})`);
+  assert(!v.on && v.tool === 'move' && v.wolf && await slots() === 'build,dice,ruler,fog,fight,table', `putting the tool away ends it (${JSON.stringify(v)})`);
   assert(await rows() === shared, 'and the table is as it was');
   await p.close();
 }

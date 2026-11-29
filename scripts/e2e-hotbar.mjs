@@ -167,8 +167,8 @@ for (const [label, viewport] of [['portrait', { width: 360, height: 640 }], ['la
   assert(!(await bar()).up, 'no hotbar in Build with nothing in hand');
 
   // ---- pinning in the library, by tap ----
-  await slot('pieces');
-  assert(await drawerId() === 'pieces' && (await st()).tool === 'pick' && !(await bar()).up, 'on a new device Pieces opens the library with nothing in hand, and no hotbar under it');
+  await slot('place');
+  assert(await drawerId() === 'pieces' && (await st()).tool === 'pick' && !(await bar()).up, 'on a new device Place opens the library with nothing in hand, and no hotbar under it');
   assert(!(await shelf('Favourites')).length && !(await shelf('Recent')).length, 'nothing is pinned or recent yet');
   assert(await p.evaluate(() => document.querySelector('.drawer .pin').getAttribute('aria-pressed') === 'false'), 'the library has a star beside its search');
   await p.tap('.drawer .pin');
@@ -218,7 +218,7 @@ for (const [label, viewport] of [['portrait', { width: 360, height: 640 }], ['la
   // Under a line, the rail carries more pieces of the kind in hand; its head moves on to the next kind.
   const rail = () => p.evaluate(() => { const el = document.querySelector('#app .hotbar'); return { cat: el.querySelector('.hb.cat')?.dataset.cat, shelf: [...el.querySelectorAll('.hb.shelf')].map((x) => x.dataset.key), line: !!el.querySelector('hr') }; });
   let r = await rail();
-  assert(r.cat === 'things' && r.line && r.shelf.length > 3 && !r.shelf.includes('p_barrel') && r.shelf.every((k) => k.startsWith('p_')), `under the line, more things like the one in hand, none twice (${r.cat}: ${r.shelf.slice(0, 4)}…)`);
+  assert(r.cat === 'things' && r.line && r.shelf.length > 3 && !r.shelf.includes('p_barrel') && r.shelf.every((k) => k.startsWith('p_') || k.startsWith('t_pour_')), `under the line, more things like the one in hand, none twice (${r.cat}: ${r.shelf.slice(0, 4)}…)`);
   await p.tap('#app .hotbar .hb.cat');
   await settle();
   r = await rail();
@@ -229,7 +229,7 @@ for (const [label, viewport] of [['portrait', { width: 360, height: 640 }], ['la
   await settle();
   s = await st(); b = await bar();
   assert(s.brush === 'crate' && s.tool === 'build' && b.on === 'p_crate' && b.keys.join() === 'p_barrel,p_crate', `a tap on the hotbar takes that piece in hand, and the row keeps its order (${s.brush}; ${b.keys})`);
-  assert(await p.evaluate(() => document.querySelector('[data-slot="hand"] span').textContent) === 'Crate' && await slots() === 'hand,rot,size,sample,erase,done', 'the dock says so too, and is still six slots');
+  assert(await p.evaluate(() => document.querySelector('[data-slot="hand"] span').textContent) === 'Crate' && await slots() === 'hand,rot,sample,done', 'the dock says so too');
   const spot = await freeSpot();
   await tapAt(spot.pt);
   assert((await st()).n === n0 + 1 && (await get(spot.key)).i === 'crate', 'and the next tap on the table places it');
@@ -255,10 +255,15 @@ for (const [label, viewport] of [['portrait', { width: 360, height: 640 }], ['la
   await settle();
   b = await bar();
   assert((await st()).tool === 'mini' && b.on === 'm_wolf' && b.keys.includes('m_wolf'), `a figure in hand is on the row too (${b.keys})`);
-  // Erase is a brush without a picture: the row stays, with nothing marked.
+  // Erase is a tool of its own, not a piece: the rail is for placing pieces, so it goes.
+  await slot('done');
   await slot('erase');
   b = await bar();
-  assert((await st()).brush === 'erase' && b.up && b.on === '', 'with Erase in hand the row stays for getting back to a piece, nothing marked');
+  assert((await st()).brush === 'erase' && !b.up, 'with Erase in hand there is no rail');
+  await slot('erase');
+  await slot('place');
+  await closeDrawer();
+  assert((await bar()).up, 'Place brings it back');
   await p.tap('#app .hotbar [data-key="p_barrel"]');
   await settle();
   assert((await st()).brush === 'barrel', 'one tap and the barrel is back in hand');
@@ -286,7 +291,7 @@ for (const [label, viewport] of [['portrait', { width: 360, height: 640 }], ['la
 
   // ---- put down, and it is gone ----
   await slot('done');
-  assert((await st()).tool === 'pick' && !(await bar()).up && await slots() === 'play,pieces,make,shape,erase,table', 'Done puts the brush down and the hotbar away');
+  assert((await st()).tool === 'pick' && !(await bar()).up && await slots() === 'play,area,place,land,erase,table', 'Done puts the brush down and the hotbar away');
   await fits('build, nothing in hand', BUDGET.swapped);
   await slot('play');
   assert(!(await bar()).up, 'and Play never has it');
@@ -299,9 +304,9 @@ for (const [label, viewport] of [['portrait', { width: 360, height: 640 }], ['la
   await settle(300);
   await slot('build');
   assert(!(await bar()).up, 'after a reload: Build, nothing in hand, no hotbar');
-  await slot('pieces');
+  await slot('place');
   s = await st();
-  assert(s.brush === 'chair' && s.tool === 'build' && await drawerId() === 'pieces' && !(await bar()).up, `Pieces has the last piece in hand at once and opens the library (${s.brush})`);
+  assert(s.brush === 'chair' && s.tool === 'build' && await drawerId() === 'pieces' && !(await bar()).up, `Place has the last piece in hand at once and opens the library (${s.brush})`);
   assert((await shelf('Favourites')).join() === 'Barrel,Crate' && (await shelf('Recent')).join() === 'Chair,Crate', `the pins are still there, on their shelf above Recent (${await shelf('Favourites')} / ${await shelf('Recent')})`);
   await closeDrawer();
   b = await bar();

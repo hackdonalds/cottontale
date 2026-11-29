@@ -56,8 +56,8 @@ first, then enhance for larger screens.
 - `src/ui/` the chrome, wired together by `src/app.ts` — new UI logic goes into a module here, never into `app.ts` (see "The chrome" below). Among it:
   - `sheets.ts` the heights and grab handle of the two sheets the page still brings (`#sheet`, the character sheet, and `#rules`): peek, half, full (`setSheetHeight`, `pushSheetPage` for a page with Back inside one). Everything else the chrome opens is a drawer (`drawer.ts`)
   - `library.ts` (pure: recents, favourites, search, what the rail shows — `hotbarKeys`, `railShelf` — unit-test here). Pieces are named by key (`b_grass`, `p_barrel`, `m_knight`) and looked up at draw time, never assumed to exist. The library itself is `piecesSheet` in `buildSheets.ts` (one search over every shelf, `libraryShelves`; the star pins, by tap); `hotbar.ts` is the rail while a brush is in hand: a slim column on the right edge (beside the dock's rail sideways) — its head picks the kind of piece it carries (ground, walls, things, figures; it follows the piece in hand), then pinned and recent pieces (`cottontale:favs2`, `cottontale:recent2`), then under a line more of that kind
-  - `prep.ts` the full-screen pages for getting a table ready (reached from Table → Prepare): a title bar and Back (button, Escape and the phone's back button share the history). Add a page with `registerPrepPage({ id, title, icon, order, hint, render(el, ctx), update?(el, ctx) })`; `prepPages.ts` has the Theme gallery and placeholders that a page with the same id replaces
-- `src/ui/display.ts` the table screen (`?display=1#room=…`: a TV on the table; no lobby, no chrome, changes nothing, its own key `skd`). It sits in the seat `PARTY` (`src/rules.ts`): never any powers, sees what any player-owned mini sees. It says so in presence (`d` in `hi` → `Peer.disp`; `session.screens()`, not in `people()`). The GM's side is Table → People: the link with a QR code (`src/qr.ts`, pure) and "Show this on the table screen" / "Follow me" (live message `cam`, read with `readView` in `src/glide.ts`, taken up only from a GM and only by a screen: `board.flyTo`). Checked by `scripts/e2e-display.mjs`
+  - `prep.ts` the full-screen pages for getting a table ready (reached from Menu → Prepare): a title bar and Back (button, Escape and the phone's back button share the history). Add a page with `registerPrepPage({ id, title, icon, order, hint, render(el, ctx), update?(el, ctx) })`; `prepPages.ts` has the Theme gallery and placeholders that a page with the same id replaces
+- `src/ui/display.ts` the table screen (`?display=1#room=…`: a TV on the table; no lobby, no chrome, changes nothing, its own key `skd`). It sits in the seat `PARTY` (`src/rules.ts`): never any powers, sees what any player-owned mini sees. It says so in presence (`d` in `hi` → `Peer.disp`; `session.screens()`, not in `people()`). The GM's side is Menu → People: the link with a QR code (`src/qr.ts`, pure) and "Show this on the table screen" / "Follow me" (live message `cam`, read with `readView` in `src/glide.ts`, taken up only from a GM and only by a screen: `board.flyTo`). Checked by `scripts/e2e-display.mjs`
 - `src/system.ts` game systems as data (pure, whole numbers only — unit-test in `src/system.test.ts`): the format and
   strict `parseSystem`, the expression language, dice notation (`planRoll` picks the physical dice, `readRoll` reads
   the landed faces), `derive` (sheet from what was entered + condition modifiers), triggers (`fire`), `authority`.
@@ -97,8 +97,17 @@ the rules picker, the roll toast, the full-screen pages).
   (`notice`, `log`, `rolled`, `changed`) and reads the rest off the session. New table logic goes here, never into a UI module
 - `src/app.ts` wires a session to the chrome (`#app`, styles in `src/ui/shell.css`). It only wires
 - `src/ui/dockFor.ts` what the dock shows, pure: one function from the table's state to at most six slots — add a state here
-  first, with a test (`dockFor.test.ts`) — and `captionFor`, the one line on the dock's top edge that says what the next touch
-  does while a state is modal (brush, Move, Area, Break, ruler, fog; a touch goes through it). `src/ui/dock.ts` draws both, with
+  first, with a test (`dockFor.test.ts`). Every row is the same four kinds of slot, never mixed: the mode (Play/Build: the other
+  one), then the tools of that mode — each says what one finger does, none opens a menu of more tools (Build: Select · Place ·
+  Land · Erase; Play: Dice · Measure · Fog · Fight; a player: Dice · Measure · Chat) — then Menu last, the one home of everything
+  that is not a tool (`tableSheet.ts`: this scene — sound, sky, New scene —, view, people, boards, Prep, device, file; nothing in
+  it is also elsewhere). A tool with choices swaps the row for them and Done (Place: the piece, Turn or a scatter's count, Pick;
+  Land: Raise, Lower, Flatten, Paint — tapped again it asks which ground, or Plants —, Size; Measure; Fog); one without (Select,
+  Erase) lights up in place and a second tap puts it down. A selection swaps the row for what can be done to it. Erase takes
+  everything on the land — walls, things, loose pieces, figures, built blocks — and never the land (`TERRAIN` in `board.ts`);
+  Land is what changes the ground. Rooms, scatters and the copied area are pieces of the library (`t_…` keys, `MAKES` in
+  `face.ts`); Copy and a light's strength are in a selection's More. And `captionFor`, the one line on the dock's top edge that says what the next touch
+  does while a state is modal (brush, Move, Select, Break, Measure, Fog; a touch goes through it). `src/ui/dock.ts` draws both, with
   the Undo / Redo pair; `src/ui/notice.ts` is the fading lines that replace system messages in the log: the newest is `.notice`,
   up to two older ones step down beside it (`.notice-old`), and a line about someone (chat) names them in their colour
 - On the table, never in the way of a touch (`src/ui/floaters.ts`): hit points that change rise from the figure as a number on
@@ -106,7 +115,7 @@ the rules picker, the roll toast, the full-screen pages).
   up), and words across the scene for a moment: a board's name when this device comes to it (`SessionHooks.entered`), "Round N"
   when a round begins. The turn strip shows faces (who acts, large with HP; the next two, small)
 - `src/ui/portrait.ts` a player's own character in the top corner (face, HP; a tap opens its sheet, or finds it): with it up,
-  the player's dock has no Sheet slot (`DockState.own`). `src/ui/photo.ts` photo mode (Table, Tools, search): the chrome steps
+  the player's dock has no Sheet slot (`DockState.own`). `src/ui/photo.ts` photo mode (Menu → View, search): the chrome steps
   aside, `board.snapshot()` takes the next frame as a JPEG for the share sheet (or a download). Start with… shows themes as
   picture cards (sky and a few of their pieces, `cardPieces` in `firstStep.ts`)
 - `src/ui/drawer.ts` the one sheet of the chrome: a slot opens a drawer, another slot swaps it, a touch on the table puts it away
@@ -114,7 +123,7 @@ the rules picker, the roll toast, the full-screen pages).
   `dock.ts` maps slot ids to them. Half height keeps the table ≥ 45% of the screen (`e2e-shell.mjs` measures it); `full` is for lists and forms. What is rebuilt on a sync (the dock's slots, a drawer, the character sheet, a Prep page) waits while a finger is down on it (`src/ui/press.ts`), so a press that straddles a sync still clicks.
 - `src/pick.ts` editing what is already placed, pure (move, turn, copy, remove a selection of store keys) — unit-test here.
   The board's `pick` tool is Build with nothing in hand: tap selects, a finger on the selection carries it, anything else is
-  the camera. Select area (`board.pickArea`, armed from Make or More; `areaKeys`) lets one finger drag a rectangle: what stands in it
+  the camera. Select (`board.pickArea`, a tool of Build; `areaKeys`) lets one finger drag a rectangle: what stands in it
   is picked, and is then moved, turned about its middle (`turnAreaEdits`), copied a footprint over or removed as one step
   (`node scripts/e2e-area.mjs`). `board.write` is an undoable edit anyone may make to what is theirs; `board.commit` is the same for whoever may build
 - Fog by the room: with the fog tool a tap hides or reveals the whole room under the finger as one step of undo (`regions` in

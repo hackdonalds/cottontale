@@ -132,7 +132,7 @@ for (const [label, viewport] of [['portrait', { width: 360, height: 640 }], ['la
   const fits = async (what, share = BUDGET.swapped) => { const bad = await layout(share); assert(!bad.length, `${what}: layout holds${bad.length ? ` — ${bad.join('; ')}` : ''}`); await shot(what.replace(/\W+/g, '-')); };
 
   assert(await p.evaluate(() => !document.querySelector('#welcome')), 'the lobby is gone and the table is up');
-  assert(await slots() === 'build,fight,dice,quick,tools,table', `a GM in Play sees six slots (${await slots()})`);
+  assert(await slots() === 'build,dice,ruler,fog,fight,table', `a GM in Play sees six slots (${await slots()})`);
   const rail = await p.evaluate(() => { const r = document.querySelector('#app .dock').getBoundingClientRect(); return r.height > r.width; });
   assert(rail === (label === 'landscape'), label === 'landscape' ? 'held sideways, the dock is a rail on the side' : 'held upright, the dock is one row along the bottom');
   assert(!(await st()).undo, 'no Undo pair while there is nothing to undo');
@@ -175,11 +175,11 @@ for (const [label, viewport] of [['portrait', { width: 360, height: 640 }], ['la
   assert(await slots() === 'hp,hide,more,done', `the selected mini decides the dock (${await slots()})`);
   await fits('play, mini selected');
   await slot('done');
-  assert((await st()).selected === null && await slots() === 'build,fight,dice,quick,tools,table', 'Done lets go of it');
+  assert((await st()).selected === null && await slots() === 'build,dice,ruler,fog,fight,table', 'Done lets go of it');
 
   // ---- Build: select first ----
   await slot('build');
-  assert(await slots() === 'play,pieces,make,shape,erase,table' && (await st()).tool === 'pick', `Build opens with nothing in hand (${await slots()})`);
+  assert(await slots() === 'play,area,place,land,erase,table' && (await st()).tool === 'pick', `Build opens with nothing in hand (${await slots()})`);
   await fits('build, nothing selected', BUDGET.rest);
 
   await tapAt(await at(2.5, 1.15, 1.5)); // the campfire
@@ -249,7 +249,7 @@ for (const [label, viewport] of [['portrait', { width: 360, height: 640 }], ['la
 
   await slot('remove');
   s = await st();
-  assert(s.n === scene.n - 1 && !s.picked.length && await slots() === 'play,pieces,make,shape,erase,table', 'Delete removes it without asking, and the dock goes back');
+  assert(s.n === scene.n - 1 && !s.picked.length && await slots() === 'play,area,place,land,erase,table', 'Delete removes it without asking, and the dock goes back');
   await p.tap('#app .undo [data-u="undo"]');
   await settle();
   assert((await st()).n === scene.n, 'because Undo brings it back');
@@ -263,9 +263,11 @@ for (const [label, viewport] of [['portrait', { width: 360, height: 640 }], ['la
   await slot('remove');
   assert((await st()).minis === 3 && (await st()).selected === null, 'and Delete takes it off again');
 
-  // ---- Build: a brush in hand until Done ----
-  await slot('pieces');
-  assert(await p.evaluate(() => window.__ct.ui.drawer.id === 'pieces' && document.querySelectorAll('.drawer .tile').length > 80), 'Pieces opens the library: every piece, by shelf');
+  // ---- Build: the mode, then the tools, then the Menu; a tool with choices swaps them in until Done ----
+  assert(await slots() === 'play,area,place,land,erase,table', `Build's dock is the mode, its four tools and the Menu (${await slots()})`);
+  await slot('place');
+  assert(await p.evaluate(() => window.__ct.ui.drawer.id === 'pieces' && document.querySelectorAll('.drawer .tile').length > 80), 'Place opens the library: every piece, by shelf');
+  assert(await p.evaluate(() => ['Stone room', 'Timber room', 'Rubble'].every((n) => [...document.querySelectorAll('.drawer .tile')].some((t) => t.title === n))), 'rooms and scatters are pieces of the library too');
   await fits('build, library open', null);
   await p.fill('.drawer input[type=search]', 'barr');
   await settle();
@@ -273,28 +275,33 @@ for (const [label, viewport] of [['portrait', { width: 360, height: 640 }], ['la
   await p.tap('.drawer .tile');
   await settle();
   s = await st();
-  assert(s.tool === 'build' && s.brush === 'barrel' && await p.evaluate(() => window.__ct.ui.drawer.id === null) && await slots() === 'hand,rot,size,sample,erase,done', `picking one puts it in hand and the library away (${s.brush}; ${await slots()})`);
+  assert(s.tool === 'build' && s.brush === 'barrel' && await p.evaluate(() => window.__ct.ui.drawer.id === null) && await slots() === 'hand,rot,sample,done', `picking one puts it in hand and the library away (${s.brush}; ${await slots()})`);
   assert(/^Tap to place/.test(await caption()) && await p.evaluate(() => getComputedStyle(document.querySelector('#app .caption')).pointerEvents) === 'none', `with a brush in hand the caption says how it paints, and a touch goes through it (${await caption()})`);
   await fits('build, brush in hand');
   await slot('done');
-  await slot('pieces');
-  assert((await st()).brush === 'barrel' && (await st()).tool === 'build', 'the next time, Pieces has the last piece in hand at once');
-  await p.tap('.drawer header button');
+  await slot('place');
+  assert((await st()).brush === 'barrel' && (await st()).tool === 'build', 'the next time, Place has the last piece in hand at once');
+  await p.fill('.drawer input[type=search]', 'stone room');
   await settle();
-  // Make and Shape
+  await p.tap('.drawer .tile');
+  await settle();
+  assert((await st()).brush === 'room' && await p.evaluate(() => window.__ct.ui.drawer.id === null), 'a room is placed from the library like any piece');
   await slot('done');
-  await slot('make');
-  await fits('build, make', BUDGET.half);
-  await p.tap('.drawer button:has-text("Stone room")');
+  // Land: its brushes are the dock until Done
+  await slot('land');
+  assert((await st()).brush === 'raise' && await slots() === 'raise,lower,level,paint,size,done' && await p.evaluate(() => document.querySelector('[data-slot="raise"]').classList.contains('on')), `Land puts the raise brush in hand, its brushes in the dock (${await slots()})`);
+  assert(/raise the land/.test(await caption()), `and says what a touch does (${await caption()})`);
+  await fits('build, land');
+  await slot('paint');
+  assert((await st()).brush === 'paint' && await p.evaluate(() => window.__ct.ui.drawer.id === null), 'Paint is a brush of Land');
+  await slot('paint');
+  assert(await p.evaluate(() => window.__ct.ui.drawer.id === 'paint' && document.querySelectorAll('.drawer .tile').length >= 10), 'tapped again, Paint asks which ground');
+  await fits('build, paint with', BUDGET.half);
+  await p.tap('.drawer .tile:has-text("Sand")');
   await settle();
-  assert((await st()).brush === 'room' && await p.evaluate(() => window.__ct.ui.drawer.id === null), 'Make arms the room tool and gets out of the way');
+  assert(await p.evaluate(() => window.__ct.board.paintWith === 'sand' && document.querySelector('[data-slot="paint"] span').textContent === 'Sand'), 'and the slot is named after it');
   await slot('done');
-  await slot('shape');
-  await fits('build, shape', BUDGET.half);
-  await p.tap('.drawer button:has-text("Raise")');
-  await settle();
-  assert((await st()).brush === 'raise' && await p.evaluate(() => document.querySelector('[data-slot="size"]').getAttribute('aria-disabled') !== 'true'), 'Shape arms a land brush, and Size is live for it');
-  await slot('hand');
+  await slot('place');
   await p.fill('.drawer input[type=search]', 'crate');
   await settle();
   await p.tap('.drawer .tile');
@@ -305,7 +312,8 @@ for (const [label, viewport] of [['portrait', { width: 360, height: 640 }], ['la
   s = await st();
   assert(s.brush === 'crate' && await hand() === 'Crate' && s.n === scene.n, `Pick takes a piece from the scene as the brush (${s.brush})`);
   const before = s.n;
-  await tapAt((await freeSpot()).pt);
+  const spot = await freeSpot();
+  await tapAt(spot.pt);
   assert((await st()).n === before + 1, 'a tap places one');
   await touch('touchStart', [[viewport.width * 0.3, viewport.height * 0.3]]);
   await touch('touchStart', [[viewport.width * 0.3, viewport.height * 0.3], [viewport.width * 0.6, viewport.height * 0.3]]);
@@ -314,12 +322,26 @@ for (const [label, viewport] of [['portrait', { width: 360, height: 640 }], ['la
   await touch('touchEnd', []);
   await settle();
   assert((await st()).n === before + 1, 'two fingers with a brush in hand are still the camera');
-  await slot('erase');
-  assert((await st()).brush === 'erase' && await p.evaluate(() => document.querySelector('[data-slot="erase"]').classList.contains('on')), 'Erase is a brush too, and shows it is on');
-  await slot('erase');
-  assert((await st()).brush === 'crate', 'tapping it again picks the last brush back up');
   await slot('done');
-  assert((await st()).tool === 'pick' && await slots() === 'play,pieces,make,shape,erase,table', 'Done puts the brush down');
+  // Erase: a tool without choices lights up where it stands; it takes things and figures, never the land
+  await slot('erase');
+  assert((await st()).brush === 'erase' && await slots() === 'play,area,place,land,erase,table' && await p.evaluate(() => document.querySelector('[data-slot="erase"]').classList.contains('on')), 'Erase lights up in its place');
+  assert(/land stays/.test(await caption()), `and says the land stays (${await caption()})`);
+  const [sx, , sz] = spot.key.slice(2).split(',').map(Number);
+  await p.evaluate(([x, z]) => window.__ct.board.lookAt(x + 0.5, 1, z + 0.5), [sx, sz]); // (the two fingers took the camera away from it)
+  await settle(1200);
+  const aim = await at(sx + 0.5, 1.3, sz + 0.5);
+  const sees = await p.evaluate(([x, y, k]) => { const b = window.__ct.board; b.aim({ clientX: x, clientY: y }); const el = document.elementFromPoint(x, y); return `${b.eraseAt()} on ${k}=${JSON.stringify(window.__ct.store.get(k))} under ${el?.id || el?.className} at ${Math.round(x)},${Math.round(y)}`; }, [...aim, spot.key]);
+  await tapAt(aim);
+  assert((await st()).n === before, `it takes the crate placed there (${sees})`);
+  await tapAt(await at(sx + 0.5, 1, sz + 0.5));
+  assert((await st()).n === before && await get(`b:${sx},0,${sz}`) !== null, 'and then not the ground under it');
+  await p.evaluate(([x, z]) => window.__ct.store.set('m:erasable', { k: 'wolf', c: '#ccc', x, y: 1, z }), [sx, sz]);
+  await settle(300);
+  await tapAt(await miniPt('erasable'));
+  assert(await get('m:erasable') === null, 'a figure goes like anything else');
+  await slot('erase');
+  assert((await st()).tool === 'pick' && await slots() === 'play,area,place,land,erase,table', 'tapped again, Erase is put down');
 
   // Back to Play: the selection and the camera come along.
   await tapAt(await miniPt('start-wolf'));
@@ -376,11 +398,9 @@ for (const [label, viewport] of [['portrait', { width: 360, height: 640 }], ['la
   await p.tap('.drawer .dice button[title="Put the dice back"]');
   await p.tap('.drawer header button');
   await settle();
-  await slot('tools');
-  await fits('play, tools', BUDGET.half);
-  await p.tap('.drawer button:has-text("Ruler")');
-  await settle();
-  assert((await st()).tool === 'ruler' && await slots() === 'line,circle,cone,blast,done', `the ruler brings its own dock (${await slots()})`);
+  assert(await slots() === 'build,dice,ruler,fog,fight,table', `Play's dock is the mode, its tools and the Menu (${await slots()})`);
+  await slot('ruler');
+  assert((await st()).tool === 'ruler' && await slots() === 'line,circle,cone,blast,done', `Measure brings its own dock (${await slots()})`);
   assert(/measure/.test(await caption()), `and its caption (${await caption()})`);
   await fits('play, ruler');
   await slot('done');
@@ -397,11 +417,13 @@ for (const [label, viewport] of [['portrait', { width: 360, height: 640 }], ['la
   });
   assert(lines.top === 'Four' && lines.old.join('|') === 'Ann hello there|Two' && lines.colour === 'rgb(229, 72, 77)' && lines.through === 'none', `notices stack, newest on top, three at most, names in colour (${JSON.stringify(lines)})`);
   await p.evaluate(() => window.__ct.ui.notice.clear());
-  await slot('quick');
-  await fits('play, quick board', BUDGET.half);
+  await slot('table');
+  await fits('play, menu', null);
   await p.tap('.drawer button:has-text("Night")');
   await settle();
-  assert(await get('at:sky') === 'night', 'the quick board changes the sky in one tap');
+  assert(await get('at:sky') === 'night', 'the Menu changes the sky in one tap');
+  const once = await p.evaluate(() => { const t = [...document.querySelectorAll('.drawer button')].map((b) => b.textContent.trim()).filter(Boolean); return ['Photo', 'New scene', 'Invite someone', 'Night'].filter((n) => t.filter((x) => x === n).length !== 1); });
+  assert(!once.length, `each thing has one place in the Menu (${once})`);
   await p.tap('.drawer header button');
   // Photo mode: the chrome steps aside for the table, a picture can be taken, and the cross brings it all back.
   await slot('table');

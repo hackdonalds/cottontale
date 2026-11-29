@@ -134,7 +134,7 @@ await b.waitForFunction((id) => !!window.__ct.store.get(`m:${id}`), HERO);
 await a.evaluate(() => window.__ct.session.setGM(true));
 assert(await ok(b, (id) => document.body.classList.contains('player') && window.__ct.board.hooks.canMove(id), HERO) && await B.slots() === 'dice,ruler,chat,table',
   `with a GM, the player has the short dock and moves the figure that was handed to them (${await B.slots()})`);
-assert(await A.slots() === 'build,fight,dice,quick,tools,table' && await a.evaluate(() => !window.__ct.ui.drawer.id), 'the GM of a table that is not empty is asked nothing on sitting down');
+assert(await A.slots() === 'build,dice,ruler,fog,fight,table' && await a.evaluate(() => !window.__ct.ui.drawer.id), 'the GM of a table that is not empty is asked nothing on sitting down');
 const dialogs = [];
 for (const page of [a, b]) { page.on('dialog', (d) => { dialogs.push(d.message()); void d.dismiss(); }); await watchNotices(page); }
 
@@ -445,8 +445,8 @@ await section('boards', async () => {
   await a.evaluate(() => window.__ct.store.set('at:sky', 'night'));
   assert(await ok(a, () => JSON.parse(window.__ct.board.skySig)[0] === 'night'), 'the GM sets the sky of the board being prepared');
   assert((await count(b, 'b:')) === blocks && await b.evaluate(() => window.__ct.session.here() === '' && [...window.__ct.store.entries.keys()].some((k) => k.startsWith('@'))), 'players stay on their board while the GM builds another');
-  await A.slot('quick');
-  assert(await a.evaluate(() => /You are looking at “Board 2”; the players are on “Main”\./.test(document.querySelector('#app .drawer').textContent)), 'the Quick board says where the GM is looking and where the players are');
+  await A.slot('table');
+  assert(await a.evaluate(() => { const rows = [...document.querySelectorAll('#app .drawer .line')].filter((r) => r.querySelector('input[aria-label="Board name"]')); const row = (n) => rows.find((r) => r.querySelector('input').value === n); return row('Board 2')?.classList.contains('now') && /players here/.test(row('Main')?.textContent ?? ''); }), 'the Menu says where the GM is looking and where the players are');
   await closeDrawer(a);
   await A.slot('table');
   await a.click('#app .drawer .line.now button[title="Bring everyone here"]');
@@ -454,9 +454,9 @@ await section('boards', async () => {
   assert(await ok(b, () => { const c = document.querySelector('#app .title-card'); return !c.hidden && c.textContent.includes('Board 2'); }, undefined, 3000), 'and the player sees its name over the scene as they arrive');
   assert(await ok(b, () => JSON.parse(window.__ct.board.skySig)[0] === 'night' && window.__ct.store.get('set:sky') === null), 'and its atmosphere comes with it');
   await closeDrawer(a);
-  await A.slot('quick');
-  await drawerButton(a, 'Main');
-  assert(await ok(b, ([n, m]) => [...window.__ct.store.keys('b:')].length === n && window.__ct.board.minis.size === m, [blocks, minis]), 'and, from the Quick board, back to the main one, with everything still there');
+  await A.slot('table');
+  await a.evaluate(() => [...document.querySelectorAll('#app .drawer .line')].find((r) => r.querySelector('input[aria-label="Board name"]')?.value === 'Main').querySelector('button[title="Bring everyone here"]').click());
+  assert(await ok(b, ([n, m]) => [...window.__ct.store.keys('b:')].length === n && window.__ct.board.minis.size === m, [blocks, minis]), 'and, from the Menu, back to the main one, with everything still there');
   assert(await skyOf(b) === 'day' && await skyOf(a) === 'day', 'where the sky is as it was');
   await closeDrawer(a);
   // Deleting is asked in the drawer itself (nothing pops up), and takes the board's contents with it.
@@ -487,10 +487,14 @@ await section('paste', async () => {
   const blocks = await count(a, 'b:');
   await lookAt(a, 1.5, 0, 1.5);
   await A.slot('build');
-  await A.slot('make');
-  await drawerButton(a, 'Copy area');
-  await A.dragTo(await A.at(0.3, 2, 0.5), await A.at(0.7, 2, 0.5), 6);
-  assert(await ok(a, () => window.__ct.board.slab?.cells.length === 2 && window.__ct.board.brush === 'paste') && /^hand,/.test(await A.slots()), `dragging the copy brush lifts the blocks under it into a slab, and Paste is in hand (${await A.slots()})`);
+  const two = await a.evaluate(() => { const ks = [...window.__ct.store.keys('b:')].slice(0, 2); window.__ct.board.pick(ks); return ks; });
+  await A.slot('more');
+  await drawerButton(a, 'Copy');
+  await A.slot('done');
+  await A.slot('place');
+  await a.fill('#app .drawer input[type=search]', 'Copied');
+  await a.click('#app .drawer .tile[title="Copied area"]');
+  assert(await ok(a, () => window.__ct.board.slab?.cells.length === 2 && window.__ct.board.brush === 'paste') && /^hand,/.test(await A.slots()), `Copy keeps the selection as a slab, and the library puts it in hand (${two}; ${await A.slots()})`);
   await A.tapAt(await A.at(3.5, 0, 3.5));
   assert(await ok(b, (n) => [...window.__ct.store.keys('b:')].length === n + 2, blocks), 'pasting stamps the slab for everyone');
   await undo(a);
@@ -503,7 +507,7 @@ await section('paste', async () => {
 await section('atmosphere', async () => {
   await rest(a); await rest(b);
   const chip = (text) => a.click(`#app .drawer .chips button:text-is("${text}")`);
-  await A.slot('quick');
+  await A.slot('table');
   // (The soundscapes are recipes in public/sounds, loaded after the table is up: the chips are whatever arrived.)
   for (const name of ['Wind', 'Campfire', 'Cave', 'Calm', 'Battle', 'Sea', 'Rain']) {
     await chip(name);
@@ -511,7 +515,7 @@ await section('atmosphere', async () => {
   }
   await chip('Night');
   const playing = await a.evaluate(() => window.__ct.sound.playing);
-  assert(await ok(b, () => window.__ct.store.get('at:amb') === 'rain' && window.__ct.store.get('at:sky') === 'night') && ['rain', 'off'].includes(playing), `sky and soundscape, picked on the Quick board, are shared (this device is playing: ${playing})`);
+  assert(await ok(b, () => window.__ct.store.get('at:amb') === 'rain' && window.__ct.store.get('at:sky') === 'night') && ['rain', 'off'].includes(playing), `sky and soundscape, picked in the Menu, are shared (this device is playing: ${playing})`);
   await closeDrawer(a);
   // A theme: one tap sets the whole mood for everyone and brings its pieces to the front of the library.
   const tapTheme = async (id) => { await openPage(a, A, 'Theme'); await a.click(`#prepBody .card[data-theme="${id}"]`); };
@@ -521,7 +525,7 @@ await section('atmosphere', async () => {
   await leavePrep(a);
   // The vampires' soundscape is a recipe the theme carries, not one of the app's: it is offered by its own name and played, on every device.
   await a.waitForTimeout(350);
-  await A.slot('quick');
+  await A.slot('table');
   const crypt = await a.evaluate(() => ({ button: [...document.querySelectorAll('#app .drawer .chips button')].some((b) => b.textContent === 'Crypt' && b.classList.contains('on')), playing: window.__ct.sound.playing }));
   assert(crypt.button && crypt.playing === (playing === 'rain' ? 'crypt' : 'off') && await ok(b, () => window.__ct.sound.knows('crypt')),
     `a theme's own soundscape is listed and plays (this device is playing: ${crypt.playing})`);
@@ -545,13 +549,13 @@ await section('atmosphere', async () => {
   await leavePrep(a);
   themed = await lookOf(b);
   assert(themed.sun === 0.75 && [null, 0.9].includes(themed.sat) && themed.dice.body === undefined, `and the picture is the plain night again ${JSON.stringify(themed)}`);
-  await A.slot('quick');
+  await A.slot('table');
   assert(await ok(a, () => ![...document.querySelectorAll('#app .drawer .chips button')].some((b) => b.textContent === 'Crypt') && !window.__ct.sound.knows('crypt') && window.__ct.sound.playing === 'off'), 'and its soundscape goes with it');
   await chip('Day');
   await chip('Silence');
   await closeDrawer(a);
   await a.evaluate(() => { window.__ct.store.set('at:season', 'summer'); window.__ct.store.set('at:glow', 1); }); // (season and firelight have no control of their own in the chrome, only a theme's: put back by hand)
-  assert(await ok(b, () => { const s = window.__ct.store; return s.get('at:sky') === 'day' && s.get('at:amb') === 'off' && s.get('at:season') === 'summer'; }), 'Day and Silence on the Quick board put the mood back');
+  assert(await ok(b, () => { const s = window.__ct.store; return s.get('at:sky') === 'day' && s.get('at:amb') === 'off' && s.get('at:season') === 'summer'; }), 'Day and Silence in the Menu put the mood back');
 });
 
 // ---- Make your own theme (ui/themeEditor.ts): start from one that ships, tweak it, and everyone watches it change ----
@@ -614,7 +618,7 @@ await section('theme', async () => {
   await a.waitForFunction(() => document.querySelector('#prepPages').hidden && !!document.querySelector('#app .dock .slot')?.offsetParent);
   // The GM's library: the theme's shelf is the changed one.
   await A.slot('build');
-  await A.slot('pieces');
+  await A.slot('place');
   const shelfNow = await a.evaluate(() => {
     const head = [...document.querySelectorAll('#app .drawer .tiles h3')].find((x) => x.textContent.includes('Blood moon')), keys = [];
     for (let e = head?.nextElementSibling; e && e.tagName !== 'H3'; e = e.nextElementSibling) keys.push(e.dataset.key);
@@ -650,7 +654,8 @@ await section('pieces', async () => {
   // A scene from a preset that is nothing but data (public/gens/cove.json): it is built, and the other player gets it.
   const beforeCove = await count(a, 'b:');
   await A.slot('build');
-  await A.slot('make');
+  await A.slot('table');
+  await drawerButton(a, 'New scene');
   const offered = await a.evaluate(() => [...[...document.querySelectorAll('#app .drawer .chips')].find((r) => [...r.children].some((x) => x.textContent === 'Pirate cove')).children].map((x) => x.textContent));
   await drawerButton(a, 'Pirate cove');
   const labels = await a.evaluate(() => [...document.querySelectorAll('#app .drawer .slider span')].map((e) => e.textContent).join());
@@ -691,15 +696,15 @@ await section('pieces', async () => {
     for (const e of document.querySelector('#app .drawer .tiles').children) { if (e.tagName === 'H3') out[(name = e.textContent)] = []; else if (e.dataset.key && name) out[name].push(e.dataset.key); }
     return out;
   });
-  await A.slot('pieces');
+  await A.slot('place');
   let lib = await library();
   assert(lib.Space?.join() === 'p_ada:keg' && lib.Ground?.includes('b_ada:moonrock') && Object.values(lib).some((keys) => keys.includes('m_ada:robot')), `and take their place on the library's shelves: a thing on a shelf of its own, a block with the ground, a figure with the figures (${Object.keys(lib).join(', ')})`);
   await a.click('#app .drawer .tile[data-key="p_ada:keg"]');
   assert(await ok(a, () => window.__ct.board.brush === 'ada:keg' && window.__ct.session.armed() && !window.__ct.ui.drawer.id) && (await A.slots()).startsWith('hand,'), 'a tap takes a pack\'s piece in hand like any other');
   await a.evaluate(() => window.__ct.registry.unregisterPack('ada'));
   assert(await ok(a, standins) && await ok(b, standins), 'a pack that leaves leaves stand-ins on the board');
-  assert(await ok(a, () => !window.__ct.board.brush.includes(':') || !window.__ct.session.armed()) && await ok(a, () => !window.__ct.session.armed()) && await ok(a, () => [...document.querySelectorAll('#app .dock .slot')].map((x) => x.dataset.slot).join() === 'play,pieces,make,shape,erase,table'), `and takes its piece out of the hand: the dock is Build's own again (${await A.slots()})`);
-  await A.slot('pieces');
+  assert(await ok(a, () => !window.__ct.board.brush.includes(':') || !window.__ct.session.armed()) && await ok(a, () => !window.__ct.session.armed()) && await ok(a, () => [...document.querySelectorAll('#app .dock .slot')].map((x) => x.dataset.slot).join() === 'play,area,place,land,erase,table'), `and takes its piece out of the hand: the dock is Build's own again (${await A.slots()})`);
+  await A.slot('place');
   lib = await library();
   assert(!lib.Space && !Object.values(lib).some((keys) => keys.some((k) => k.includes('ada:'))) && lib.Ground?.length > 0, 'and off the shelves');
   await closeDrawer(a);
@@ -712,15 +717,16 @@ await section('late', async () => {
   await rest(a); await rest(b);
   await A.slot('table');
   await drawerButton(a, 'Stop being the GM');
-  assert(await ok(b, () => !document.body.classList.contains('player')) && await B.slots() === 'build,fight,dice,quick,tools,table', `when the GM steps down the table is free play again: the player gets the whole dock (${await B.slots()})`);
+  assert(await ok(b, () => !document.body.classList.contains('player')) && await B.slots() === 'build,dice,ruler,fog,fight,table', `when the GM steps down the table is free play again: the player gets the whole dock (${await B.slots()})`);
   await closeDrawer(a);
   await A.slot('build');
-  await A.slot('make');
+  await A.slot('table');
+  await drawerButton(a, 'New scene');
   await drawerButton(a, 'Starter scene');
   await a.waitForFunction(() => [...window.__ct.store.keys('b:')].length > 400);
   const total = await count(a, 'b:');
   await b.waitForFunction((n) => [...window.__ct.store.keys('b:')].length === n, total);
-  assert(total > 400, `the starter scene, from Make, synced live (${total} cells)`);
+  assert(total > 400, `the starter scene, from Menu → New scene, synced live (${total} cells)`);
   await a.evaluate(() => window.__ct.net.snapshot());
   await A.shot('starter-phone');
   const walls = await count(a, 'w:'), figures = await count(a, 'm:');
@@ -744,10 +750,11 @@ await section('scatter', async () => {
   // The peer keeps watch: did it see the fall, and how many pieces did it ever draw at once?
   await sb.evaluate(`window.__watch = { most: 0, fell: false }; setInterval(() => { const w = window.__watch; w.fell ||= window.__ct.board.loose.playing.length > 0; w.most = Math.max(w.most, (${DRAWN})()); }, 16)`);
   await S.slot('build');
-  await S.slot('make');
-  const chips = await sa.evaluate(() => [...[...document.querySelectorAll('#app .drawer .chips')].find((r) => [...r.children].some((x) => x.textContent === 'Rubble')).children].map((x) => x.textContent).join());
-  await drawerButton(sa, 'Rubble');
-  assert(chips === 'Rubble,Coins,Bones,× 6' || /^Rubble,Coins,Bones,.*× 6$/.test(chips), `Make offers the loose pieces to scatter, six at a pour (${chips})`);
+  await S.slot('place');
+  const chips = await sa.evaluate(() => { const h = [...document.querySelectorAll('#app .drawer .tiles h3')].find((x) => x.textContent === 'Scattered'), out = []; for (let e = h?.nextElementSibling; e && e.tagName !== 'H3'; e = e.nextElementSibling) out.push(e.title); return out.join(); });
+  await sa.click('#app .drawer .tile[title="Rubble"]');
+  const many = await sa.evaluate(() => document.querySelector('#app .dock [data-slot="count"]')?.textContent);
+  assert(/^Rubble,Coins,Bones/.test(chips) && many === '× 6', `the library has a shelf of loose pieces to scatter, six at a pour (${chips}; ${many})`);
   assert(await sa.evaluate(() => window.__ct.board.brush === 'pour' && !window.__ct.ui.drawer.id) && (await S.slots()).startsWith('hand,'), `picking one puts the scatter brush in hand (${await S.slots()})`);
   await S.tapAt([180, 300]);
   const settled = await ok(sb, () => [...window.__ct.store.keys('l:')].length === 6 && window.__ct.board.loose.playing.length === 0 && window.__ct.board.loose.pieces.size === 6, undefined, 120000);
@@ -783,8 +790,9 @@ await section('scatter', async () => {
     && await sb.evaluate(() => document.body.classList.contains('player') && !document.querySelector('#app .dock [data-slot="build"]')), 'only the GM pours: a player has no Build, and a pour sent by one is not played');
   await sa.evaluate(() => { const { store } = window.__ct; for (const k of [...store.keys('f:')]) store.set(k, null); });
   // The eraser takes the pieces under the finger; undo puts them back, and a pour is one undo step.
+  await S.slot('done');
   await S.slot('erase');
-  assert(await sa.evaluate(() => window.__ct.board.brush === 'erase' && window.__ct.session.armed()), 'Erase in the dock swaps the scatter brush for the eraser');
+  assert(await sa.evaluate(() => window.__ct.board.brush === 'erase' && window.__ct.session.armed()), 'Done puts the scatter down, and Erase takes up the eraser');
   const p = await sa.evaluate(() => [...window.__ct.board.loose.pieces.values()][0].p);
   await S.tapAt(await S.at(p[0], p[1], p[2]));
   const erased = await ok(sb, () => { const n = [...window.__ct.store.keys('l:')].length; return n >= 1 && n < 6; });

@@ -1,7 +1,7 @@
 // The 3D table: renders the shared Store and turns pointer input into edits.
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
-import { BLOCKS, MINIS, PROPS, STANDIN_HEIGHT, makeMini, makeProp } from './catalog';
+import { BLOCKS, BLOCK_SHELVES, MINIS, PROPS, STANDIN_HEIGHT, makeMini, makeProp } from './catalog';
 import { KIT, TINT_COLORS, WILD, kit, kitPending, onKitPack, rand, setSeason, setWind, withDetail, type Season } from './kit';
 import { Glide, ambientDue, ambientLive, flicker, nudge, outOfView, readView, safeArea, type Ambience } from './glide';
 import { GROUND, buildTerrain, type Column, type Terrain } from './terrain';
@@ -92,7 +92,9 @@ const GLOWS: Record<string, [color: string, power: number, height: number]> = {
   crystal: ['#7fd8ff', 7, 0.6], portal: ['#b594ff', 9, 0.8], hoard: ['#ffd76a', 3, 0.3],
 };
 /** Brushes that shape or dress the land (see rules.ts). */
-const LAND = new Set(['raise', 'lower', 'level', 'grow']);
+const LAND = new Set(['raise', 'lower', 'level', 'grow', 'paint']);
+/** The land itself: Erase never takes it (the Land brushes shape it, Lower takes it away). */
+const TERRAIN = new Set(BLOCK_SHELVES.Terrain);
 function noise(x: number, y: number, z: number): number {
   const s = Math.sin(x * 127.1 + y * 311.7 + z * 74.7) * 43758.5453;
   return s - Math.floor(s);
@@ -481,8 +483,8 @@ export class Board {
   private edgesDirty = false;
   /** Rooms dragged out with the room brush are half-timbered rather than stone. */
   roomTimber = false;
-  /** With a block brush: repaint the surface of the ground instead of stacking another block on it. */
-  surface = false;
+  /** The ground the Paint brush lays over the surface of the land. */
+  paintWith = 'grass';
   /** How far the land brushes reach around the cell touched, in cells (0 = just that cell). */
   reach = 0;
   private minis = new Map<string, Mini>();
@@ -1931,9 +1933,16 @@ export class Board {
     const s = this.pickSurface(), far = s ? s.point.distanceTo(this.ray.ray.origin) + 0.2 : Infinity;
     return this.loose.near(this.ray.ray, this.coarse ? 0.34 : 0.24, far).map((id) => `l:${id}`);
   }
-  /** Dragging the eraser over loose pieces sweeps them up, as one undo step. */
+  /** What the eraser takes under the pointer: a figure, a wall, a thing, a loose piece or a built block — never the land. */
+  private eraseAt(): string | null {
+    const m = this.pickMini();
+    if (m) return this.full || this.hooks.canMove(m) ? `m:${m}` : null;
+    const t = this.eraseTarget(), v = t?.startsWith('b:') ? this.store.get<CellVal>(t) : null;
+    return v && TERRAIN.has(v.i) ? null : t;
+  }
+  /** Dragging the eraser sweeps up whatever it passes over (the land stays), as one undo step. */
   private wipe(g: Gesture): void {
-    const keys = this.looseAt();
+    const t = this.eraseAt(), keys = t?.startsWith('l:') ? this.looseAt() : t ? [t] : [];
     if (!keys.length) return;
     if (!g.stroke) {
       g.stroke = { level: 0, plane: 0 };
@@ -1951,7 +1960,7 @@ export class Board {
   }
   /** The brush shapes or dresses the land rather than placing a piece. */
   private get shaping(): boolean {
-    return this.tool === 'build' && (LAND.has(this.brush) || (this.surface && !!BLOCKS[this.brush]));
+    return this.tool === 'build' && LAND.has(this.brush);
   }
   /** The column under the pointer. */
   private pickColumn(): [x: number, z: number] | null {
@@ -1978,7 +1987,7 @@ export class Board {
       else if (this.brush === 'lower') sculpt(this.store, x, z, -1, put);
       else if (this.brush === 'level') levelTo(this.store, x, z, g.stroke.level, put);
       else if (this.brush === 'grow') grow(this.store, x, z, put);
-      else resurface(this.store, x, z, this.brush, put);
+      else resurface(this.store, x, z, this.paintWith, put);
     }
   }
 
@@ -2094,10 +2103,29 @@ export class Board {
       const c = parse(k);
       if (c[0] >= x0 && c[0] <= x1 && c[2] >= z0 && c[2] <= z1 && !this.cellHidden(...c)) found.push([c, this.store.get<CellVal>(k)!]);
     }
-    if (!found.length || found.length > SLAB_MAX) return;
-    const y0 = Math.min(...found.map(([c]) => c[1])), y1 = Math.max(...found.map(([c]) => c[1]));
-    this.slab = { w: x1 - x0 + 1, h: y1 - y0 + 1, d: z1 - z0 + 1, cells: found.map(([c, v]) => [c[0] - x0, c[1] - y0, c[2] - z0, v]) };
+    this.keepSlab(found);
+  }
+  /** Keep cells as the slab, to be stamped down with the paste brush (or shared as a code). False: none, or too many. */
+  private keepSlab(found: [Vec, CellVal][]): boolean {
+    if (!found.length || found.length > SLAB_MAX) return false;
+    const lo = [0, 1, 2].map((i) => Math.min(...found.map(([c]) => c[i]))), hi = [0, 1, 2].map((i) => Math.max(...found.map(([c]) => c[i])));
+    this.slab = { w: hi[0] - lo[0] + 1, h: hi[1] - lo[1] + 1, d: hi[2] - lo[2] + 1, cells: found.map(([c, v]) => [c[0] - lo[0], c[1] - lo[1], c[2] - lo[2], v]) };
     this.hooks.onSlab(this.slab);
+    return true;
+  }
+  /** Keep the selected blocks and things as the slab: the paste brush stamps them down anywhere, on any board. */
+  slabPicked(): boolean {
+    return this.keepSlab(this.selection().filter((k) => k.startsWith('b:')).map((k): [Vec, CellVal] => [parse(k), this.store.get<CellVal>(k)!]).filter(([, v]) => !!v));
+  }
+  /** The selected thing gives light (a torch, a fire, a crystal). */
+  glows(key: string): boolean { return key.startsWith('b:') && !!GLOWS[this.store.get<CellVal>(key)?.i ?? '']; }
+  /** Step a light a level brighter (or dimmer, or out): the name of the level it is at now. */
+  stepLightOf(key: string): string | null {
+    const v = this.store.get<CellVal>(key);
+    if (!v || !GLOWS[v.i] || !this.build) return null;
+    const next = nextLight(v);
+    this.edit(key, next);
+    return LIGHT_LEVELS.find(([l]) => l === (next.l ?? 1))![1];
   }
 
   /**
@@ -2106,7 +2134,7 @@ export class Board {
    * something is picked.
    */
   pickArea(on: boolean): void {
-    on = on && this.full && this.tool === 'pick';
+    on = on && this.build && this.tool === 'pick';
     if (on) { this.select(null); this.pick([]); }
     this.areaPick = on;
     if (this.tool !== 'pick') return;
@@ -2615,13 +2643,14 @@ export class Board {
           break;
         }
         if (this.pouring) g.from = this.pourSpot();
+        if (this.erasing) g.wipe = true; // a drag sweeps up what it passes over, mouse or finger
         if (!touch) break;
         // No hover on touch: show where the edit will land as soon as the finger is down.
         this.updateGhost();
         if (this.pasting || this.pouring) break;
         if (this.edging) { g.edge = this.pickEdge(); break; }
         if (this.shaping || this.lighting) break;
-        if (this.erasing) { const t = this.eraseTarget(); g.wipe = !!t?.startsWith('l:'); g.first = t && !/^[wl]:/.test(t) ? parse(t) : null; }
+        if (this.erasing) g.wipe = true;
         else if (this.tool === 'build') g.first = this.pickSurface()?.place ?? null;
     }
   }
@@ -2820,13 +2849,13 @@ export class Board {
       this.ghost.scale.set(w, h, d);
       this.ghost.position.set(p[0] + w / 2, p[1], p[2] + d / 2);
     } else if (this.erasing) {
-      const t = this.eraseTarget();
+      const t = this.eraseAt();
       if (!t) return;
       if (t.startsWith('w:')) { this.edgeGhost(parseEdge(t), '#ff5a5a'); return; }
-      const lp = t.startsWith('l:') ? this.loose.pieces.get(t.slice(2))?.p : null;
-      const [x, y, z] = lp ? [lp[0] - 0.5, lp[1] - 0.25, lp[2] - 0.5] : parse(t);
+      const lp = t.startsWith('l:') ? this.loose.pieces.get(t.slice(2))?.p : null, mv = t.startsWith('m:') ? this.store.get<MiniVal>(t) : null;
+      const [x, y, z] = lp ? [lp[0] - 0.5, lp[1] - 0.25, lp[2] - 0.5] : mv ? [mv.x, mv.y, mv.z] : parse(t);
       mat.color.set('#ff5a5a');
-      this.ghost.scale.setScalar(lp ? 0.5 : 1.04);
+      this.ghost.scale.setScalar(lp ? 0.5 : mv ? 1.04 * (mv.s || 1) : 1.04);
       this.ghost.position.set(x + 0.5, y - 0.02, z + 0.5);
     } else {
       const p = this.tool === 'mini' ? this.standing() : this.pickSurface()?.place;
@@ -2975,9 +3004,10 @@ export class Board {
         }
         if (this.lighting) { this.stepLight(); break; }
         if (this.erasing) {
-          const t = this.eraseTarget();
+          if (g.moved) { this.batch = null; break; } // the drag swept already
+          const t = this.eraseAt();
           if (t?.startsWith('l:') && this.build) this.write(this.looseAt().map((k) => [k, null]));
-          else if (t) this.edit(t, null);
+          else if (t) { this.edit(t, null); if (t === `m:${this.selected}`) this.select(null); }
           break;
         }
         const p = this.pickSurface()?.place;

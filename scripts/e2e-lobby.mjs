@@ -142,7 +142,7 @@ for (const [label, viewport] of [['portrait', { width: 360, height: 640 }], ['la
   assert(cards.length >= 2 && await count(p) === 0, `an empty table offers Start with…: ${cards.length} themes (${cards.join()})`);
   assert(await p.evaluate(() => { const t = [...document.querySelectorAll('#app .drawer .chips button')].map((b) => b.textContent).join(); return /Starter scene/.test(t) && /Empty table/.test(t) && /Invite players/.test(t) && !/Another/.test(t); }), 'with a starter scene, an empty table and inviting players beside them');
   await holds(p, 'start with');
-  assert(await slots(p) === 'build,fight,dice,quick,tools,table', 'the dock under it is the GM\'s');
+  assert(await slots(p) === 'build,dice,ruler,fog,fight,table', 'the dock under it is the GM\'s');
 
   // Pick a theme: a scene is built, as one step.
   await p.tap(`#app .drawer .pick[data-theme="${cards[0]}"]`);
@@ -207,7 +207,7 @@ for (const [label, viewport] of [['portrait', { width: 360, height: 640 }], ['la
   await holds(p, 'table drawer');
   await q.tap('#app .dock [data-slot="build"]');
   await settle(q);
-  assert(await slots(q) === 'play,pieces,make,shape,erase,table' && await q.evaluate(() => window.__ct.board.tool === 'pick'), 'and Build is theirs to enter');
+  assert(await slots(q) === 'play,area,place,land,erase,table' && await q.evaluate(() => window.__ct.board.tool === 'pick'), 'and Build is theirs to enter');
   assert(await noticed(q, 'Tap a piece to change it') && await q.evaluate(() => JSON.parse(localStorage.getItem('cottontale:hints')).includes('build')), 'the first time in Build brings its hint, once');
   const fog = await q.evaluate(() => { const { session, board } = window.__ct; session.setTool('fog'); const t = board.tool; session.setMode('build'); return t; });
   assert(fog !== 'fog', `fog stays the GM's (${fog})`);

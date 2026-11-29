@@ -112,7 +112,7 @@ export function fightSheet(ctx: Ctx): DrawerOpts {
       const inFight = new Set(f.order.map((o) => o.id)), out = minis.filter((m) => !inFight.has(m.id));
       for (const id of [...picked]) if (!minis.some((m) => m.id === id)) picked.delete(id);
       if (!gm || !inFight.has(moving ?? '')) moving = null;
-      if (!minis.length) { body.append(h('p', { class: 'hint', text: 'No figures on this board yet. Place some in Build → Pieces.' })); return; }
+      if (!minis.length) { body.append(h('p', { class: 'hint', text: 'No figures on this board yet. Place some in Build → Place.' })); return; }
       if (gm) body.append(h('div', { class: 'chips' },
         btn(f.order.length ? 'Add the rest' : 'Start: everyone rolls', () => { join(out); if (!s.fight().current) s.next(); }, { icon: 'swords', cls: f.order.length ? '' : 'primary', disabled: !out.length }),
         f.order.length > 0 && btn(f.current ? 'Next turn' : 'Begin', () => s.next(), { icon: 'next' }),
@@ -177,30 +177,21 @@ export function mountTurn(root: HTMLElement, { s }: Ctx, onRound: (round: number
   };
 }
 
-/** Tools of Play: the ruler, the fog brush, floors, line of sight. */
-export function toolsSheet(ctx: Ctx): DrawerOpts {
-  const { s, drawer, notice } = ctx;
-  return {
-    title: 'Tools',
-    render(body) {
-      const c = s.cutState();
-      body.append(
-        h('div', { class: 'chips' },
-          btn('Ruler', () => { s.setTool('ruler'); drawer.close(); notice.say('Drag on the table to measure.'); }, { icon: 'ruler' }),
-          s.amGM() && btn('Fog', () => { s.setTool('fog'); drawer.close(); notice.say('Tap a room to hide it from the players, or drag to paint.'); }, { icon: 'fog' }),
-        ),
-        h('p', { class: 'hint', text: 'Floors — hide what is above, to look inside buildings' }),
-        h('div', { class: 'chips' },
-          btn('', () => { s.cut('down'); drawer.redraw(); }, { icon: 'down', title: 'Hide upper floors' }),
-          btn(`${c.auto ? 'Auto · ' : ''}${c.level === Infinity ? 'All floors' : `Up to ${c.level}`}`, () => { s.cut('auto'); drawer.redraw(); }, { on: c.auto, title: 'Follow the selected figure' }),
-          btn('', () => { s.cut('up'); drawer.redraw(); }, { icon: 'up', title: 'Show more floors' }),
-        ),
-        h('div', { class: 'chips', hidden: !s.full() }, btn(`Line of sight: ${s.los() ? 'on' : 'off'}`, () => { s.setLos(!s.los()); }, { icon: s.los() ? 'eye' : 'eyeoff', on: s.los(), title: 'Players see only what their figures can' })),
-        h('div', { class: 'chips' }, btn('Photo', () => openPhoto(ctx), { icon: 'camera', title: 'Hide everything but the table and take a picture of it' })),
-        h('p', { class: 'hint', text: 'Press and hold the table to ping a spot for everyone.' }),
-      );
-    },
-  };
+/** Menu → View: how this device looks at the table (the floors shown, the players' sight), and a picture of it. */
+export function viewSection(ctx: Ctx): Node[] {
+  const { s, drawer } = ctx, c = s.cutState();
+  return [
+    h('p', { class: 'hint', text: 'Floors — hide what is above, to look inside buildings' }),
+    h('div', { class: 'chips' },
+      btn('', () => { s.cut('down'); drawer.redraw(); }, { icon: 'down', title: 'Hide upper floors' }),
+      btn(`${c.auto ? 'Auto · ' : ''}${c.level === Infinity ? 'All floors' : `Up to ${c.level}`}`, () => { s.cut('auto'); drawer.redraw(); }, { on: c.auto, title: 'Follow the selected figure' }),
+      btn('', () => { s.cut('up'); drawer.redraw(); }, { icon: 'up', title: 'Show more floors' }),
+    ),
+    h('div', { class: 'chips' },
+      s.full() && btn(`Line of sight: ${s.los() ? 'on' : 'off'}`, () => { s.setLos(!s.los()); }, { icon: s.los() ? 'eye' : 'eyeoff', on: s.los(), title: 'Players see only what their figures can' }),
+      btn('Photo', () => openPhoto(ctx), { icon: 'camera', title: 'Hide everything but the table and take a picture of it' }),
+    ),
+  ];
 }
 
 /** More, for a selected mini: everything about it that is not hit points. */
@@ -249,33 +240,18 @@ export function miniMoreSheet({ s, drawer, notice }: Ctx): DrawerOpts {
   };
 }
 
-/** The GM's quick board: the things reached for mid-session, one tap each. */
-export function quickSheet({ s, drawer }: Ctx): DrawerOpts {
+/** Menu → This scene (the GM's): the soundboard, the soundscape and the sky, one tap each. */
+export function sceneSection({ s }: Ctx): Node[] {
   const SKY: [Sky, string][] = [['day', 'Day'], ['dusk', 'Dusk'], ['night', 'Night']];
-  return {
-    title: 'Quick', stay: true,
-    render(body) {
-      const active = s.activeBoard(), here = s.here(), boards = s.boardList();
-      if (boards.length > 1) {
-        body.append(h('p', { class: 'hint', text: 'Boards — tap to bring everyone there' }));
-        body.append(h('div', { class: 'chips' }, ...boards.map((b) => btn(b.n, () => s.bringEveryone(b.id), { icon: 'map', on: b.id === active, cls: 'chip' }))));
-        if (here !== active) body.append(h('p', { class: 'hint', text: `You are looking at “${s.boardName(here)}”; the players are on “${s.boardName(active)}”.` }));
-      }
-      const sfx = h('div', { class: 'chips' });
-      renderSoundboard(sfx, s.tableSounds, s.full());
-      const scapes: Record<string, string> = { ...SOUNDSCAPES, ...Object.fromEntries(Object.entries(s.gameTheme()?.sounds?.scapes ?? {}).map(([id, r]) => [id, r.name])), ...s.tableSounds.scapeNames() };
-      const amb = atmo(s.store, 'amb', 'off'), sky = atmo<Sky>(s.store, 'sky', 'day');
-      body.append(
-        sfx,
-        h('p', { class: 'hint', text: 'Soundscape' }),
-        h('div', { class: 'chips' }, ...Object.entries(scapes).map(([id, label]) => btn(String(label).replace(/^[^\p{L}\p{N}]+/u, ''), () => setAtmo(s.store, 'amb', id), { on: id === amb, cls: 'chip' }))),
-        h('p', { class: 'hint', text: 'Sky' }),
-        h('div', { class: 'chips' }, ...SKY.map(([id, label]) => btn(label, () => setAtmo(s.store, 'sky', id), { on: id === sky, cls: 'chip' }))),
-        h('div', { class: 'chips' },
-          btn('Reveal all', () => s.revealAll(), { icon: 'sun' }),
-          btn('Add a figure', () => { drawer.close(); s.setMode('build'); s.armMini(s.mini.kind); }, { icon: 'pawn', title: 'Put another figure on the table' }),
-        ),
-      );
-    },
-  };
+  const sfx = h('div', { class: 'chips' });
+  renderSoundboard(sfx, s.tableSounds, s.full());
+  const scapes: Record<string, string> = { ...SOUNDSCAPES, ...Object.fromEntries(Object.entries(s.gameTheme()?.sounds?.scapes ?? {}).map(([id, r]) => [id, r.name])), ...s.tableSounds.scapeNames() };
+  const amb = atmo(s.store, 'amb', 'off'), sky = atmo<Sky>(s.store, 'sky', 'day');
+  return [
+    sfx,
+    h('p', { class: 'hint', text: 'Soundscape' }),
+    h('div', { class: 'chips' }, ...Object.entries(scapes).map(([id, label]) => btn(String(label).replace(/^[^\p{L}\p{N}]+/u, ''), () => setAtmo(s.store, 'amb', id), { on: id === amb, cls: 'chip' }))),
+    h('p', { class: 'hint', text: 'Sky' }),
+    h('div', { class: 'chips' }, ...SKY.map(([id, label]) => btn(label, () => setAtmo(s.store, 'sky', id), { on: id === sky, cls: 'chip' }))),
+  ];
 }

@@ -60,13 +60,13 @@ const carry = async (page, H, id) => {
 // ---- two seats at one table ----
 assert(await ok(a, () => window.__ct.net.peers.size === 1) && await ok(b, () => window.__ct.net.peers.size === 1), 'players see each other');
 assert(await a.evaluate(() => !document.querySelector('#tools, #menu, #ring, #top') && window.__ct.session.full()) && await b.evaluate(() => window.__ct.session.full())
-  && await dockIs(b, 'build,fight,dice,quick,tools,table'), 'at a table without a GM both have every power, and the chrome');
+  && await dockIs(b, 'build,dice,ruler,fog,fight,table'), 'at a table without a GM both have every power, and the chrome');
 await open(b, 'table');
 const people = await b.evaluate(() => [...document.querySelectorAll('.drawer .person')].map((p) => p.textContent).sort().join('|'));
 assert(people === 'Ada|Bo (you)', `Table lists who is here (${people})`);
 await rest(b);
 // A press that straddles a sync still clicks: the drawer is not drawn again from under the button.
-await open(b, 'quick');
+await open(b, 'table');
 const night = await b.locator('.drawer button:text-is("Night")').boundingBox();
 await b.mouse.move(night.x + night.width / 2, night.y + night.height / 2);
 await b.mouse.down();
@@ -260,9 +260,8 @@ const SHOWN = () => {
 const drawn = (page) => page.evaluate(SHOWN);
 const shows = (page, n) => page.waitForFunction(`(${SHOWN})() === ${n}`, null, { timeout: 8000 * SLOW }).then(() => true, () => false);
 assert((await drawn(a)) === 2 && await shows(b, 2), 'before any fog, both tables show both blocks');
-await open(a, 'tools');
-await a.click('.drawer button:has-text("Fog")');
-assert(await dockIs(a, 'fogHide,fogShow,revealAll,asPlayers,done') && !(await b.$('#app .dock [data-slot="tools"]')), `the fog is the GM's tool, with a dock of its own (${await slotsOf(a)})`);
+await a.click('#app .dock [data-slot="fog"]');
+assert(await dockIs(a, 'fogHide,fogShow,revealAll,asPlayers,done') && !(await b.$('#app .dock [data-slot="fog"]')), `the fog is the GM's tool, with a dock of its own (${await slotsOf(a)})`);
 {
   const [x, y] = await A.at(bx + 0.5, 1, bz + 0.5);
   await a.mouse.move(x - 40, y);
@@ -277,8 +276,7 @@ assert(await shows(b, 2) && (await count(b, 'f:')) === 0, 'revealing brings it b
 await rest(a);
 
 // ---- the ruler ----
-await open(a, 'tools');
-await a.click('.drawer button:has-text("Ruler")');
+await a.click('#app .dock [data-slot="ruler"]');
 await a.mouse.move(300, 520);
 await a.mouse.down();
 await a.mouse.move(460, 600, { steps: 6 });
@@ -298,7 +296,7 @@ await rest(b);
 assert(await ok(a, () => window.__ct.board.rulers.size === 0), 'and goes when the player puts the tool away');
 
 // ---- floors ----
-await open(a, 'tools');
+await open(a, 'table');
 await a.click('.drawer button[title="Hide upper floors"]');
 assert(await shows(a, 1) && (await drawn(b)) === 2, 'cutaway hides the upper floor, for that player only');
 await a.click('.drawer button[title="Show more floors"]');

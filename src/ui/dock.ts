@@ -5,20 +5,20 @@
 
 import { BLOCKS, MINIS, PROPS } from '../catalog';
 import { EDGES, type CellVal, type MiniVal } from '../rules';
-import { LOOSE } from '../loose';
+import { LOOSE, POUR_COUNTS } from '../loose';
 import { buzz } from '../haptics';
 import { kindOf } from '../pick';
-import { armKey, lastPiece, makeSheet, pieceMoreSheet, piecesSheet, shapeSheet, type Ctx } from './buildSheets';
+import { armKey, lastPiece, paintSheet, pieceMoreSheet, piecesSheet, type Ctx } from './buildSheets';
 import { ico } from './dom';
 import { watchPress } from './press';
 import { captionFor, dockFor, type DockState, type Slot } from './dockFor';
-import { diceSheet, fightSheet, keypadSheet, miniMoreSheet, quickSheet, toolsSheet, type Log } from './playSheets';
+import { diceSheet, fightSheet, keypadSheet, miniMoreSheet, type Log } from './playSheets';
 import type { Prep } from './prep';
 import { tableSheet } from './tableSheet';
 
 /** How long the Undo pair stays up in Play after something that can be undone. */
 const UNDO_MS = 10_000;
-const LAND = new Set(['raise', 'lower', 'level', 'grow']);
+const LAND = new Set(['raise', 'lower', 'level', 'paint', 'grow']);
 /** Brushes whose next piece has a facing. */
 const turns = (brush: string) => !!PROPS[brush] || ['room', 'paste'].includes(brush);
 /** Drawers that are about the selection: they go when it does. */
@@ -60,8 +60,9 @@ export function mountDock(root: HTMLElement, ctx: Ctx, log: Log, prep: () => Pre
       mode: s.mode(),
       sel: board.picked.length ? 'piece' : m ? (s.mine(m) ? 'mini' : 'theirs') : 'none',
       armed: s.armed() ? {
-        name: s.inHand().name.slice(0, 10), turns: board.tool === 'build' && turns(b), sized: board.tool === 'build' && LAND.has(b),
-        erasing: board.tool === 'build' && b === 'erase', sampling: board.sampling, size: board.reach * 2 + 1, mini: board.tool === 'mini',
+        kind: board.tool === 'build' && LAND.has(b) ? 'land' : board.tool === 'build' && b === 'erase' ? 'erase' : 'piece',
+        name: s.inHand().name.slice(0, 10), turns: board.tool === 'build' && turns(b), sampling: board.sampling, size: board.reach * 2 + 1, mini: board.tool === 'mini',
+        brush: b === 'grow' ? 'paint' : b, paint: b === 'grow' ? 'Plants' : BLOCKS[board.paintWith]?.name, count: board.tool === 'build' && b === 'pour' ? s.scatter.count : undefined,
       } : undefined,
       area: board.areaPick,
       placing: board.placing,
@@ -73,13 +74,15 @@ export function mountDock(root: HTMLElement, ctx: Ctx, log: Log, prep: () => Pre
     };
   }
 
-  let unerased = 'grass';
+  /** The Land brush used last: Land takes it up again. */
+  let landWas = 'raise';
+  const land = (brush: string) => () => { drawer.close(); landWas = brush; s.arm(brush); };
   const selected = () => (board.selected ? [board.selected] : []);
   const acts: Record<string, () => void> = {
     build: () => { drawer.close(); s.setMode('build'); },
     play: () => { drawer.close(); s.setMode('play'); },
     done: () => { drawer.close(); if (board.offered) board.withdrawOffer(); else if (board.tool === 'ruler' || board.tool === 'fog') s.setTool('move'); else if (s.armed()) s.disarm(); else if (board.areaPick) s.selectArea(false); else s.deselect(); },
-    area: () => s.selectArea(false),
+    area: () => { drawer.close(); if (board.areaPick) s.selectArea(false); else { if (s.armed()) s.disarm(); s.selectArea(); } },
     // the selection
     move: () => s.place(),
     turn: () => s.turnSel(),
@@ -91,28 +94,25 @@ export function mountDock(root: HTMLElement, ctx: Ctx, log: Log, prep: () => Pre
     hp: () => drawer.toggle('hp', keypadSheet(ctx, selected)),
     conditions: () => s.openSheet(board.selected),
     sheet: () => s.openSheet(board.selected ?? undefined),
-    // a brush in hand
-    pieces: () => { const last = lastPiece(); if (last && drawer.id !== 'pieces') armKey(s, last); drawer.toggle('pieces', piecesSheet(ctx)); }, // the last piece is in hand at once; the library is there to change it
+    // the tools of Build
+    place: () => { if (board.areaPick) s.selectArea(false); const last = lastPiece(); if (last && drawer.id !== 'pieces') armKey(s, last); drawer.toggle('pieces', piecesSheet(ctx)); }, // the last piece is in hand at once; the library is there to change it
     hand: () => drawer.toggle('pieces', piecesSheet(ctx)),
-    make: () => drawer.toggle('make', makeSheet(ctx)),
-    shape: () => drawer.toggle('shape', shapeSheet(ctx)),
+    land: () => { if (board.areaPick) s.selectArea(false); land(landWas)(); },
+    raise: land('raise'), lower: land('lower'), level: land('level'),
+    // Paint lays the ground it last laid; tapped again, it asks which.
+    paint: () => { if (board.brush === 'paint' || board.brush === 'grow') drawer.toggle('paint', paintSheet(ctx, (b) => { landWas = b; })); else land(landWas === 'grow' ? 'grow' : 'paint')(); },
+    erase: () => { drawer.close(); if (board.areaPick) s.selectArea(false); if (s.armed() && board.brush === 'erase') s.disarm(); else s.arm('erase'); }, // a second tap puts it down
     rot: () => { board.rot = (board.rot + 1) % 4; s.touch(); },
+    count: () => { s.scatter.count = POUR_COUNTS[(POUR_COUNTS.indexOf(s.scatter.count) + 1) % POUR_COUNTS.length]; s.touch(); },
     size: () => { board.reach = (board.reach + 1) % 3; s.touch(); },
     sample: () => s.sample(!board.sampling),
-    erase: () => {
-      drawer.close();
-      if (s.armed() && board.brush === 'erase') return s.arm(unerased); // tapping it again picks the last brush back up
-      if (board.brush !== 'erase') unerased = board.brush;
-      s.arm('erase');
-    },
     // play
     fight: () => drawer.toggle('fight', fightSheet(ctx)),
     dice: () => drawer.toggle('dice', diceSheet(ctx, log)),
     chat: () => drawer.toggle('dice', diceSheet(ctx, log)),
-    quick: () => drawer.toggle('quick', quickSheet(ctx)),
-    tools: () => drawer.toggle('tools', toolsSheet(ctx)),
+    fog: () => { drawer.close(); s.setTool('fog'); },
     table: () => drawer.toggle('table', tableSheet(ctx, prep, (id) => acts[id]?.())), // its search runs any of these by id
-    ruler: () => { drawer.close(); s.setTool('ruler'); notice.say('Drag on the table to measure.'); },
+    ruler: () => { drawer.close(); s.setTool('ruler'); },
     line: () => { board.rulerMode = 'line'; s.touch(); },
     circle: () => { board.rulerMode = 'circle'; s.touch(); },
     cone: () => { board.rulerMode = 'cone'; s.touch(); },

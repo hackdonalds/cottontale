@@ -1,14 +1,15 @@
-// Table: the one slot for everything that is not the table itself. One list, in a full-height
-// drawer, where each feature has a single home: people and inviting, boards, the Prep pages
-// (theme, sound, pieces, rules), this device's settings, and saving or leaving.
+// Menu: the one slot for everything that is not a tool. One list, in a full-height drawer, where
+// each feature has a single home: this scene (sound, sky, a new scene), the view (floors, line of
+// sight, a photo), people and inviting, boards, the Prep pages (theme, sound, pieces, rules), this
+// device's settings, and saving or leaving. Nothing here is also somewhere else.
 
 import { buzz, canBuzz, hapticsOn, setHaptics } from '../haptics';
 import { screenChips, screenSection } from './display';
 import { btn, h } from './dom';
-import type { Ctx } from './buildSheets';
+import { sceneSheet, type Ctx } from './buildSheets';
+import { sceneSection, viewSection } from './playSheets';
 import type { DrawerOpts } from './drawer';
 import { prepPages, type Prep } from './prep';
-import { openPhoto } from './photo';
 import { tableSearch } from './tableSearch';
 
 /** `dock` runs what a slot of the dock does, by its id (ui/dock.ts): the search reaches them all. */
@@ -17,7 +18,7 @@ export function tableSheet(ctx: Ctx, prep: () => Prep | undefined, dock: (slot: 
   let asking = '';
   const search = tableSearch(ctx, prep, dock);
   return {
-    title: 'Table', height: 'full',
+    title: 'Menu', height: 'full',
     render(body) {
       const full = s.full(), gm = s.amGM();
       const head = (t: string) => h('h3', { text: t });
@@ -25,13 +26,22 @@ export function tableSheet(ctx: Ctx, prep: () => Prep | undefined, dock: (slot: 
         try { if (navigator.share) await navigator.share({ title: 'Cottontale', text: 'Join my table!', url: s.invite }); else { await navigator.clipboard.writeText(s.invite); notice.say('Invite link copied. Anyone with it can join.'); } }
         catch { notice.say('Could not share the link. It is in the address bar.'); }
       };
+      // This scene: the GM's sound and sky, and a whole new scene for whoever builds
+      if (full || s.build()) {
+        body.append(head('This scene'));
+        if (full) body.append(...sceneSection(ctx));
+        body.append(h('div', { class: 'chips' },
+          btn('New scene', () => drawer.open('scene', sceneSheet(ctx)), { icon: 'spark', title: 'Generate a scene, or start from the starter scene' }),
+          full && btn('Clear this board', () => { s.clearBoard(); drawer.close(); }, { icon: 'trash', title: 'Take everything off this board (Undo brings it back)' }),
+        ));
+      }
+      body.append(head('View'), ...viewSection(ctx));
       // People
       const gms = s.gmIds();
       body.append(head('People'),
         h('div', { class: 'chips' }, ...s.people().map((p) => h('span', { class: 'person', style: `--c:${p.color}`, text: `${p.name}${gms.includes(p.id) ? ' · GM' : ''}${p.id === s.meId ? ' (you)' : ''}` })), ...screenChips(s)),
         h('div', { class: 'chips' },
           btn('Invite someone', () => void share(), { icon: 'link', cls: 'primary' }),
-          btn('Photo', () => openPhoto(ctx), { icon: 'camera', title: 'Hide everything but the table and take a picture of it' }),
           btn(gm ? 'Stop being the GM' : 'Become the GM', () => { s.setGM(!gm); }, { icon: 'crown', on: gm }),
           gm && btn(`Everyone can build: ${s.free() ? 'on' : 'off'}`, () => s.setFree(!s.free()), { icon: 'cube', on: s.free(), title: 'Let the players build too. Fog, hidden things and other figures stay yours' }),
         ),
@@ -75,10 +85,9 @@ export function tableSheet(ctx: Ctx, prep: () => Prep | undefined, dock: (slot: 
       body.append(head('Save and load'), file, h('div', { class: 'chips' },
         btn('Save to a file', save, { icon: 'save' }),
         full && btn('Load a file', () => file.click(), { icon: 'open' }),
-        full && btn('Clear this board', () => { s.clearBoard(); drawer.close(); }, { icon: 'trash', title: 'Take everything off this board (Undo brings it back)' }),
         btn('Leave', () => void s.leave(), { icon: 'door' }),
       ));
-      body.append(head('Help'), h('p', { class: 'hint', html: 'One finger: look around, or use what is in hand. Two fingers: pan, pinch to zoom, twist to turn.<br>In Build, tap a piece to move, turn, copy or delete it. Pieces puts one in hand; Done puts it down.<br>Press and hold the table to ping. Dice: pick them up, drag on the table, let go.' }));
+      body.append(head('Help'), h('p', { class: 'hint', html: 'One finger: the tool in hand, or look around. Two fingers: pan, pinch to zoom, twist to turn.<br>The dock: the other mode first, then the tools of this one, then this Menu.<br>In Build, tap a piece to move, turn, copy or delete it; Select drags over many. Place puts a piece in hand, Land shapes the ground, Erase takes away all but the land. Done puts a tool down.<br>Press and hold the table to ping. Dice: pick them up, drag on the table, let go.' }));
       // One search over all of it, and over what has no row here: it goes on top, and takes the sections' place while something is typed.
       search.mount(body, { invite: () => void share(), save, load: () => file.click() });
     },

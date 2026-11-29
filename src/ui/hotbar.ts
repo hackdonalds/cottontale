@@ -36,7 +36,9 @@ export function mountHotbar(root: HTMLElement, { s, drawer }: Ctx): Hotbar {
 
   let shown: readonly string[] = [], drawn = '';
   function render(): void {
-    const up = s.armed() && drawer.id === null;
+    // Pieces at hand are for placing pieces: Land and Erase have nothing to pick from.
+    const b = s.board.brush, placing = s.board.tool === 'mini' || !['raise', 'lower', 'level', 'paint', 'grow', 'erase'].includes(b);
+    const up = s.armed() && placing && drawer.id === null;
     el.hidden = !up;
     if (!up) { shown = []; chosen = false; return; }
     const keys = hotbarKeys(favourites(), recents(), (k) => nameOf(k) !== null), shelves = libraryShelves(s);

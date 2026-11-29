@@ -38,11 +38,12 @@ for (const label of ['portrait', 'landscape'].filter((l) => !process.env.E2E_ONL
     if ((await slots()).split(',').includes(mode)) await slot(mode);
     assert(await p.evaluate((m) => window.__ct.session.mode() === m, mode), `(the dock leads to ${mode}: ${await slots()})`);
   };
-  /** Take a piece in hand as a finger does: Pieces, one search, a tap on the tile. */
+  /** Take a piece in hand as a finger does: Place, one search, a tap on the tile. */
   const pick = async (name) => {
-    const s = await slots();
-    await slot(s.includes('hand') ? 'hand' : 'pieces');
-    if (await p.evaluate(() => window.__ct.ui.drawer.id !== 'pieces')) await slot(s.includes('hand') ? 'hand' : 'pieces'); // (Pieces with the library already open shuts it)
+    let s = await slots();
+    if (!s.includes('hand') && !s.includes('place')) { await slot('done'); s = await slots(); } // (another tool's choices are up: put it down)
+    await slot(s.includes('hand') ? 'hand' : 'place');
+    if (await p.evaluate(() => window.__ct.ui.drawer.id !== 'pieces')) await slot(s.includes('hand') ? 'hand' : 'place'); // (Place with the library already open shuts it)
     await p.fill('.drawer input[type=search]', name);
     await settle();
     await p.tap(`.drawer .tile[title="${name}"]`);
@@ -94,7 +95,7 @@ for (const label of ['portrait', 'landscape'].filter((l) => !process.env.E2E_ONL
 
   // (e2e.mjs 938–967, the start card and the folding shelf, belonged to the old chrome: the first run is checked by
   // e2e-lobby.mjs, and "picking a piece puts it in hand and the library away" by e2e-shell.mjs.)
-  assert(await slots() === 'build,fight,dice,quick,tools,table', `the table is up, in Play (${await slots()})`);
+  assert(await slots() === 'build,dice,ruler,fog,fight,table', `the table is up, in Play (${await slots()})`);
 
   // ---- Build by touch: a tap places, a drag paints one flat layer, two fingers never edit ----
   await slot('build');
@@ -190,8 +191,8 @@ for (const label of ['portrait', 'landscape'].filter((l) => !process.env.E2E_ONL
   // ---- the land, walls on edges, a room in one drag ----
   await toMode('build');
   // Land: a tap with the raise brush lifts the ground a level, and one undo takes it back.
-  await inDrawer('shape', 'button:has-text("Raise")');
-  assert((await st()).brush === 'raise', 'Shape puts the raise brush in hand');
+  await slot('land');
+  assert((await st()).brush === 'raise', 'Land puts the raise brush in hand');
   const spot = await p.evaluate(() => { // where the one block is on screen now (the pinch moved the camera)
     const { board, store } = window.__ct;
     const [x, y, z] = [...store.keys('b:')][0].slice(2).split(',').map(Number);
@@ -220,8 +221,8 @@ for (const label of ['portrait', 'landscape'].filter((l) => !process.env.E2E_ONL
   assert((await keys('w:')).length === 1, 'undo takes the whole run back');
   // A room in one drag: walls all round with a doorway, and a floor if there is ground to lay it on.
   await toMode('build');
-  await inDrawer('make', 'button:has-text("Stone room")');
-  assert((await st()).brush === 'room' && (await st()).drawer === null, 'Make puts the room tool in hand and gets out of the way');
+  await pick('Stone room');
+  assert((await st()).brush === 'room' && (await st()).drawer === null, 'a room comes from the library, and the library gets out of the way');
   await drag([cx - w * 0.36, cy - h * 0.22], [cx + w * 0.14, cy - h * 0.06]);
   const room = await p.evaluate(() => [...window.__ct.store.keys('w:')].map((k) => window.__ct.store.get(k).i));
   assert(room.length > 8 && room.filter((i) => i === 'walldoor').length === 1, `dragging the room brush builds a room with one doorway (${room.length - 1} walls)`);
@@ -231,17 +232,15 @@ for (const label of ['portrait', 'landscape'].filter((l) => !process.env.E2E_ONL
 
   // ---- scatter: kind and count are chosen by touch; a tap pours, a drag strews, a second finger pours nothing ----
   await toMode('build');
-  await slot('make');
-  await p.evaluate(() => [...document.querySelectorAll('.drawer button')].find((b) => /^× \d+$/.test(b.textContent)).scrollIntoView({ block: 'center' }));
+  await pick('Coins');
+  assert((await st()).brush === 'pour' && (await st()).drawer === null, 'a scatter is a piece of the library: picking one puts the scatter brush in hand');
+  const offered = await p.evaluate(() => { const { session } = window.__ct; return session.scatter.kind; });
+  const pourCount = () => p.evaluate(() => { const b = document.querySelector('[data-slot="count"]'); return { n: +b.textContent.replace(/\D+/g, ''), tall: b.getBoundingClientRect().height }; });
+  let pu = await pourCount();
+  const chipTall = pu.tall;
+  for (let i = 0; i < 6 && pu.n !== 6; i++) { await slot('count'); pu = await pourCount(); }
   bad = await layout();
-  const pourUi = async () => p.evaluate(() => { const c = [...document.querySelectorAll('.drawer button')].find((b) => /^× \d+$/.test(b.textContent)); return { kinds: [...c.parentElement.querySelectorAll('button')].length - 1, n: +c.textContent.slice(2), tall: c.getBoundingClientRect().height }; });
-  let pu = await pourUi();
-  const offered = pu.kinds, chipTall = pu.tall;
-  for (let i = 0; i < 6 && pu.n !== 6; i++) { await p.tap('.drawer button[title="How many pieces a pour drops"]'); await settle(); pu = await pourUi(); }
-  assert(offered === 5 && chipTall >= 44 && pu.n === 6 && !bad.length, `the scatter brush offers its kinds and a count within reach ${JSON.stringify(pu)} ${bad.join('; ')}`);
-  await p.tap('.drawer button:text-is("Coins")');
-  await settle();
-  assert((await st()).brush === 'pour' && (await st()).drawer === null, 'picking a kind puts the scatter brush in hand');
+  assert(offered === 'coin' && chipTall >= 44 && pu.n === 6 && !bad.length, `the dock says how many a pour drops, and a tap changes it ${JSON.stringify(pu)} ${bad.join('; ')}`);
   const loose = () => p.evaluate(() => [...window.__ct.store.keys('l:')].map((k) => window.__ct.store.get(k).p));
   const poured = (n) => ok(p, (m) => [...window.__ct.store.keys('l:')].length === m && window.__ct.board.loose.playing.length === 0, n, 15000);
   await touch('touchStart', [[cx, cy - h * 0.12]]);
@@ -257,8 +256,9 @@ for (const label of ['portrait', 'landscape'].filter((l) => !process.env.E2E_ONL
   const strewn = await poured(12);
   assert(tapped && strewn && (await cells()).length === 1, `a tap pours six coins in a heap (${heap.toFixed(1)} across), a drag strews six more (${span(await loose()).toFixed(1)} across), and nothing else is edited`);
   await shot('scatter');
+  await slot('done');
   await slot('erase');
-  assert((await st()).brush === 'erase', 'Erase is in the dock while a brush is in hand');
+  assert((await st()).brush === 'erase', 'Erase is a tool of Build, beside Place');
   const coin = await p.evaluate(() => { // a coin on screen, clear of the chrome
     const { board } = window.__ct, c = document.querySelector('#c');
     for (const v of board.loose.pieces.values()) {
@@ -275,16 +275,18 @@ for (const label of ['portrait', 'landscape'].filter((l) => !process.env.E2E_ONL
   await undo();
   assert(left < 12 && again === 12 && (await loose()).length === 0 && (await cells()).length === 1 && (await keys('w:')).length === 1, `a tap with the eraser picks loose pieces up (${12 - left}); undo returns them, then takes back each pour whole`);
 
-  // ---- scenes: generate a dungeon from Make; its rooms are listed, one is refurnished alone, a locked one is kept ----
+  // ---- scenes: generate a dungeon from Menu → New scene; its rooms are listed, one is refurnished alone, a locked one is kept ----
   await toMode('build');
-  await slot('make');
+  await slot('table');
+  await p.tap('.drawer button:has-text("New scene")');
+  await settle();
   await p.tap('.drawer button.chip:text-is("Dungeon")');
   await settle();
   await p.tap('.drawer button:text-is("Build it")');
   await p.waitForFunction(() => [...window.__ct.store.keys('b:')].length > 100 && document.querySelectorAll('.drawer [title="Refurnish this room"]').length > 2);
   await settle(300);
   bad = await layout();
-  assert(!bad.length, `Make, with a scene and its rooms listed, is laid out cleanly ${bad.join('; ')}`);
+  assert(!bad.length, `New scene, with a scene and its rooms listed, is laid out cleanly ${bad.join('; ')}`);
   await shot('generate');
   const wallsBefore = JSON.stringify((await keys('w:')).sort()), seedBefore = await p.evaluate(() => window.__ct.store.get('gen').rooms[1].seed);
   await p.locator('.drawer [title="Refurnish this room"]').nth(1).tap();
@@ -308,7 +310,7 @@ for (const label of ['portrait', 'landscape'].filter((l) => !process.env.E2E_ONL
 
   // ---- Play: measure with one finger; press and hold to ping ----
   await toMode('play');
-  await inDrawer('tools', 'button:has-text("Ruler")');
+  await slot('ruler');
   assert(await slots() === 'line,circle,cone,blast,done', `the ruler brings its own dock (${await slots()})`);
   await drag([cx - 90, cy - 70], [cx + 30, cy - 46], 6);
   bad = await layout();
@@ -358,12 +360,12 @@ for (const label of ['portrait', 'landscape'].filter((l) => !process.env.E2E_ONL
   // Done calls the offer off; a tap on the wall makes it again.
   if (await slots() !== 'break,done') await tap([wall.sx, wall.sy]);
   await slot('done');
-  assert(await p.evaluate((k) => !!window.__ct.store.get(k) && window.__ct.board.offered === null, wall.key) && await slots() === 'build,fight,dice,quick,tools,table', `Done lets the wall be, and the dock goes back (${await slots()})`);
+  assert(await p.evaluate((k) => !!window.__ct.store.get(k) && window.__ct.board.offered === null, wall.key) && await slots() === 'build,dice,ruler,fog,fight,table', `Done lets the wall be, and the dock goes back (${await slots()})`);
   await tap([wall.sx, wall.sy]);
   assert(await p.evaluate((k) => window.__ct.board.offered === k, wall.key), 'tapped again, it is on offer again');
   await slot('break');
   const burst = await p.evaluate((k) => ({ gone: !window.__ct.store.get(k), chunks: window.__ct.board.debris.count, offered: window.__ct.board.offered }), wall.key);
-  assert(burst.gone && burst.chunks >= 12 && burst.chunks <= 24 && burst.offered === null && await slots() === 'build,fight,dice,quick,tools,table', `Break brings the wall down in a burst of debris, and the dock goes back ${JSON.stringify(burst)} (${await slots()})`);
+  assert(burst.gone && burst.chunks >= 12 && burst.chunks <= 24 && burst.offered === null && await slots() === 'build,dice,ruler,fog,fight,table', `Break brings the wall down in a burst of debris, and the dock goes back ${JSON.stringify(burst)} (${await slots()})`);
   await p.waitForFunction(() => window.__ct.board.debris.count === 0 && !window.__ct.board.wasBusy, null, { timeout: 8000 * SLOW });
   await undo();
   assert(await p.evaluate((k) => window.__ct.store.get(k)?.i === 'wall' && window.__ct.board.debris.count === 0, wall.key), 'Undo puts the wall back, and the table went idle after the debris');
@@ -401,7 +403,7 @@ for (const label of ['portrait', 'landscape'].filter((l) => !process.env.E2E_ONL
   await slot('done');
   ln = await lane();
   assert(!!ln, 'and still room for a blast');
-  await inDrawer('tools', 'button:has-text("Ruler")');
+  await slot('ruler');
   await slot('circle');
   assert(await p.evaluate(() => document.querySelector('#app .dock [data-slot="blast"]').getAttribute('aria-disabled') === 'true'), 'Blast waits for a circle to be drawn');
   const [from, , to] = ln.pts; // centre one cell behind the mini, two cells of radius
@@ -430,14 +432,14 @@ for (const label of ['portrait', 'landscape'].filter((l) => !process.env.E2E_ONL
     const [tx, ty] = want ?? [w / 2, h / 2];
     return list.sort((a, b) => Math.hypot(a[0] - tx, a[1] - ty) - Math.hypot(b[0] - tx, b[1] - ty))[0] ?? null;
   }, [V.width, V.height, want]);
-  await slot('tools');
+  await slot('dice');
   bad = await layout();
   const half = await p.evaluate(() => { const r = document.querySelector('#app .drawer').getBoundingClientRect(), d = document.querySelector('#app .dock').getBoundingClientRect(); return 1 - (r.width * r.height + d.width * d.height) / (innerWidth * innerHeight); });
   await tap(await bareSpot());
   const away = (await st()).drawer;
-  await slot('quick');
+  await slot('fight');
   await tap(await bareSpot());
-  assert(half >= 0.45 && away === null && (await st()).drawer === 'quick' && !bad.length, `a drawer leaves the table most of the screen (${Math.round(half * 100)}%); a touch on the table puts it away, except one that stays up for play ${JSON.stringify({ away, stays: (await st()).drawer })} ${bad.join('; ')}`);
+  assert(half >= 0.45 && away === null && (await st()).drawer === 'fight' && !bad.length, `a drawer leaves the table most of the screen (${Math.round(half * 100)}%); a touch on the table puts it away, except one that stays up for play ${JSON.stringify({ away, stays: (await st()).drawer })} ${bad.join('; ')}`);
   await closeDrawer();
 
   // Boards, by touch: a new one to prepare alone, named, looked away from and deleted — asked in the drawer, never in a dialog.
@@ -497,10 +499,10 @@ for (const label of ['portrait', 'landscape'].filter((l) => !process.env.E2E_ONL
   await p.waitForFunction(() => document.querySelector('#prepPages').hidden);
   await settle(300);
   bad.push(...await layout());
-  assert(await p.evaluate(() => !window.__ct.ui.prep.isOpen && getComputedStyle(document.querySelector('#app')).display !== 'none' && location.hash.includes('room=')) && await slots() === 'build,fight,dice,quick,tools,table' && !bad.length, `Back walks out of Prep a page at a time, by the button and by the phone's own, and the table is as it was ${bad.join('; ')}`);
+  assert(await p.evaluate(() => !window.__ct.ui.prep.isOpen && getComputedStyle(document.querySelector('#app')).display !== 'none' && location.hash.includes('room=')) && await slots() === 'build,dice,ruler,fog,fight,table' && !bad.length, `Back walks out of Prep a page at a time, by the button and by the phone's own, and the table is as it was ${bad.join('; ')}`);
   // A theme puts its own shelf at the front of the library (e2e.mjs 1086–1100: it was picked in the old Atmosphere sheet).
   await slot('build');
-  await slot('pieces');
+  await slot('place');
   if ((await st()).drawer !== 'pieces') await slot('hand');
   bad = await layout();
   const mine = await p.evaluate(() => {
@@ -666,15 +668,15 @@ for (const label of ['portrait', 'landscape'].filter((l) => !process.env.E2E_ONL
   await p.goBack();
   await p.waitForFunction(() => document.querySelector('#prepPages').hidden);
   assert(await ok(p, (id) => window.__ct.sound.playing === `t:${id}`, storm.id) && !bad.length, `the Sound page lists the table's sounds; one is put on this board, and leaving the page ends the trial ${bad.join('; ')}`);
-  // The soundboard: a row of full-size buttons on the GM's quick board, next to the table's soundscape among the choices.
-  await slot('quick');
+  // The soundboard: a row of full-size buttons in the GM's Menu (This scene), next to the table's soundscape among the choices.
+  await slot('table');
   await p.evaluate(() => document.querySelector('.drawer [data-sfx]').scrollIntoView({ block: 'center' }));
   bad = await layout();
   const quick = await p.evaluate(() => ({ scape: [...document.querySelectorAll('.drawer button.chip')].some((b) => b.textContent === 'Storm' && b.classList.contains('on')), board: [...document.querySelectorAll('.drawer [data-sfx]')].map((b) => b.textContent), heard: window.__ct.sound.effects }));
   await p.tap('.drawer [data-sfx]');
   await shot('soundboard');
   assert(quick.scape && quick.board.join() === 'door slam' && await ok(p, (n) => window.__ct.sound.effects > n, quick.heard) && !bad.length,
-    `the soundboard is a row of buttons on the quick board, and a tap plays the effect ${JSON.stringify(quick)} ${bad.join('; ')}`);
+    `the soundboard is a row of buttons in the Menu, and a tap plays the effect ${JSON.stringify(quick)} ${bad.join('; ')}`);
   await p.tap('.drawer button.chip:text-is("Silence")');
   await p.waitForFunction(() => window.__ct.store.get('at:amb') === 'off');
   assert(true, 'and Silence is one tap away');
@@ -864,7 +866,7 @@ for (const label of ['portrait', 'landscape'].filter((l) => !process.env.E2E_ONL
   await settle(900);
   ln = await lane();
   assert(!!ln, '(room on screen for another blast)');
-  await inDrawer('tools', 'button:has-text("Ruler")');
+  await slot('ruler');
   await slot('circle');
   await drag(ln.pts[0], ln.pts[2], 6);
   await slot('blast');
@@ -1008,9 +1010,9 @@ for (const label of ['portrait', 'landscape'].filter((l) => !process.env.E2E_ONL
     await p.waitForFunction(([id, was]) => (window.__ct.store.get(`m:${id}`).d === true) === was, [m2.id, lying]);
     assert(played && (await st()).drawer === 'more', 'an emote plays and ends, and a figure is knocked down and stood up, from More — which stays up for the next tap');
     await toMode('play');
-    // Floors: the stepper in Tools hides what is above, on this device only.
+    // Floors: the stepper in Menu → View hides what is above, on this device only.
     await p.evaluate(() => { const { store } = window.__ct; for (const [x, y] of [[0, 0], [1, 0], [0, 1]]) store.set(`b:${x},${y},5`, { i: 'grass' }); });
-    await slot('tools');
+    await slot('table');
     bad = await layout();
     await p.tap('.drawer button[title="Hide upper floors"]');
     await settle();
@@ -1018,29 +1020,36 @@ for (const label of ['portrait', 'landscape'].filter((l) => !process.env.E2E_ONL
     for (let i = 0; i < 4 && await p.evaluate(() => window.__ct.session.cutState().level !== Infinity); i++) { await p.tap('.drawer button[title="Show more floors"]'); await settle(); }
     assert(cutDown.top >= 2 && cutDown.level === cutDown.top - 1 && cutDown.says === `Up to ${cutDown.level}` && await p.evaluate(() => window.__ct.session.cutState().level === Infinity && [...document.querySelectorAll('.drawer button')].some((b) => b.textContent === 'All floors')) && !bad.length, `the floors stepper cuts the view down a level and brings it back ${JSON.stringify(cutDown)} ${bad.join('; ')}`);
     await closeDrawer();
-    // Copy an area with one drag, stamp it with one tap, take it back with one undo.
+    // Copy what is selected (More → Copy), place it from the library (Copied area) with one tap, take it back with one undo.
     await p.evaluate(() => window.__ct.store.set('b:0,1,5', null));
     await toMode('build');
     await p.evaluate(() => window.__ct.board.lookAt(0.5, 0, 6.5));
     await settle(400);
-    await inDrawer('make', 'button:has-text("Copy area")');
     const blocks0 = (await cells()).length;
-    await drag(await at(0.5, 1, 5.5), await at(1.5, 1, 5.5), 6);
-    const lifted = await p.evaluate(() => ({ n: window.__ct.board.slab?.cells.length, brush: window.__ct.board.brush }));
+    await p.evaluate(() => window.__ct.board.pick(['b:0,0,5', 'b:1,0,5']));
+    await settle();
+    await inDrawer('more', 'button:has-text("Copy")');
+    const lifted = await p.evaluate(() => window.__ct.board.slab?.cells.length);
+    await slot('done');
+    await pick('Copied area');
+    const brush = (await st()).brush;
     await tap(await at(0.5, 0, 8.5));
     const stamped = (await cells()).length;
     await undo();
-    assert(lifted.n === 2 && lifted.brush === 'paste' && stamped === blocks0 + 2 && (await cells()).length === blocks0, `dragging the copy brush lifts the blocks under it, a tap stamps them, and one undo removes the whole paste ${JSON.stringify({ lifted, blocks0, stamped })}`);
-    // Light: a tap on a fire steps how far it shines.
+    assert(lifted === 2 && brush === 'paste' && stamped === blocks0 + 2 && (await cells()).length === blocks0, `Copy keeps what is selected, the library places it with a tap, and one undo removes the whole paste ${JSON.stringify({ lifted, brush, blocks0, stamped })}`);
+    await slot('done');
+    // Light: a fire, selected, steps how far it shines from More.
     await toMode('build');
     await p.evaluate(() => window.__ct.board.lookAt(-2.5, 0, 3.5));
     await settle(400);
-    await inDrawer('make', 'button:has-text("Light")');
     const lit0 = await get(p, 'b:-3,0,3');
     await tap(await at(-2.5, 0.4, 3.5));
+    const chose = await p.evaluate(() => window.__ct.board.picked);
+    await inDrawer('more', 'button:has-text("Light")');
     const lit1 = await get(p, 'b:-3,0,3'), litSaid = await p.evaluate(() => document.querySelector('#app .notice').textContent);
     await undo();
-    assert((await st()).brush === 'light' && lit1.i === 'campfire' && (lit1.l ?? 1) !== (lit0.l ?? 1) && ((await get(p, 'b:-3,0,3')).l ?? 1) === (lit0.l ?? 1) && /^Light: /.test(litSaid), `the light brush steps a fire's light with a tap, says what it is now, and undo steps it back ${JSON.stringify({ lit0, lit1, litSaid })}`);
+    assert(chose.join() === 'b:-3,0,3' && lit1.i === 'campfire' && (lit1.l ?? 1) !== (lit0.l ?? 1) && ((await get(p, 'b:-3,0,3')).l ?? 1) === (lit0.l ?? 1) && /^Light: /.test(litSaid), `a fire, selected, steps its light from More, says what it is now, and undo steps it back ${JSON.stringify({ chose, lit0, lit1, litSaid })}`);
+    await closeDrawer();
     await toMode('play');
   }
 
@@ -1185,7 +1194,7 @@ for (const label of ['portrait', 'landscape'].filter((l) => !process.env.E2E_ONL
   // ---- the on-screen keyboard: what sits on the bottom edge stays above it (`--kb`, set from the visual viewport) ----
   {
     await toMode('play');
-    await slot('tools');
+    await slot('dice');
     const box = () => p.evaluate(() => { const r = document.querySelector('#app .drawer').getBoundingClientRect(); return { top: r.top, bottom: r.bottom }; });
     const down = await box();
     await p.evaluate(() => document.documentElement.style.setProperty('--kb', '120px'));
@@ -1242,7 +1251,7 @@ for (const label of ['portrait', 'landscape'].filter((l) => !process.env.E2E_ONL
   assert(offered.key === 'b:9,0,9' && offered.says === 'Statue' && await A.slots() === 'break,done', `the GM's tap on a statue offers to break it, by name ${JSON.stringify(offered)} (${await A.slots()})`);
   await A.slot('break');
   const flew = await chunks(a);
-  assert(flew >= 12 && flew <= 24 && await a.evaluate(() => window.__ct.store.get('b:9,0,9').i === 'rock' && window.__ct.board.wobbles.has('b:10,0,9')) && await A.slots() === 'build,fight,dice,quick,tools,table', `a broken statue leaves a rock, ${flew} chunks fly as one mesh, the table beside it rocks, and the dock goes back`);
+  assert(flew >= 12 && flew <= 24 && await a.evaluate(() => window.__ct.store.get('b:9,0,9').i === 'rock' && window.__ct.board.wobbles.has('b:10,0,9')) && await A.slots() === 'build,dice,ruler,fog,fight,table', `a broken statue leaves a rock, ${flew} chunks fly as one mesh, the table beside it rocks, and the dock goes back`);
   assert(await ok(b, () => window.__ct.store.get('b:9,0,9').i === 'rock' && window.__ct.board.debris.count >= 12 && window.__ct.board.wobbles.size > 0), 'the player sees it burst too (the break is said in a live message: a removal alone bursts nothing)');
   const heard = [await a.evaluate(() => window.__crumbles.length), await b.evaluate(() => window.__crumbles.length)];
   assert(heard[0] === 1 && heard[1] === 1, `and both hear it crumble, once (${heard})`);

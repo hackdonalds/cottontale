@@ -1,5 +1,5 @@
 // End-to-end check of the GM's own files, on the chrome (src/app.ts): files without a server
-// (src/blob.ts), the table's own sounds (Prep → Sound, the Quick drawer), the GM's own pieces
+// (src/blob.ts), the table's own sounds (Prep → Sound, the Menu), the GM's own pieces
 // (Prep → Import and Packs: pictures as standees) and 3D models, and the library that shows them.
 // Carried over from the last quarter of scripts/e2e.mjs, which drove the old chrome (`?ui=1`).
 //   npm run build && node scripts/e2e-files.mjs
@@ -211,25 +211,25 @@ const gm = async (page, other) => {
   await a.waitForFunction(() => window.__ct.sounds.board().length === 1);
   const gong = await a.evaluate(() => { const [id, s] = window.__ct.sounds.board()[0]; return { id, h: JSON.parse(s.fx.file).h }; });
   assert(await ok(b, (h) => window.__ct.blobs.has(h), gong.h), 'the player\'s device fetches the table\'s effects ahead of time (sound is on)');
-  // Back to the table by the page's own Back button (the list, then the table), and to the Quick drawer.
+  // Back to the table by the page's own Back button (the list, then the table), and to the Menu.
   await a.click('#prepPageBack');
   await a.waitForSelector('.prepRow[data-page="sound"]');
   await a.click('#prepPageBack');
   await a.waitForFunction(() => document.querySelector('#prepPages').hidden);
-  await a.click('#app .dock [data-slot="quick"]');
+  await a.click('#app .dock [data-slot="table"]');
   await a.waitForSelector(`#app .drawer [data-sfx="${gong.id}"]`);
   assert(await a.evaluate(() => [...document.querySelectorAll('#app .drawer .chip')].some((x) => x.textContent.trim() === 'Harbour' && x.classList.contains('on'))),
-    'the GM\'s Quick drawer lists the recording among the soundscapes, lit as the one playing');
+    'the GM\'s Menu lists the recording among the soundscapes, lit as the one playing');
   await b.waitForTimeout(300 * SLOW);
   await b.evaluate(() => window.__ct.ui.drawer.close());
-  const before = await b.evaluate(() => ({ heard: window.__ct.sound.effects, rows: window.__ct.store.entries.size, none: !document.querySelector('[data-sfx]') && !document.querySelector('#app .dock [data-slot="quick"]') }));
+  const before = await b.evaluate(() => ({ heard: window.__ct.sound.effects, rows: window.__ct.store.entries.size, none: !document.querySelector('[data-sfx]') && !document.querySelector('#app .drawer [data-sfx]') }));
   await a.click(`#app .drawer [data-sfx="${gong.id}"]`);
   assert(before.none && await ok(b, (n) => window.__ct.sound.effects === n + 1, before.heard) && await b.evaluate((n) => window.__ct.store.entries.size === n, before.rows) && await a.evaluate(() => window.__ct.sound.effects >= 1),
     'a soundboard effect tapped by the GM is heard by the player; players have no soundboard of their own');
   // Re-voiced: the same effect now stands in for the ping, on every device, and leaves the soundboard.
   await a.evaluate((id) => { const { sounds } = window.__ct; sounds.save(id, { ...sounds.get(id), as: 'ping' }); }, gong.id);
   assert(await ok(b, (id) => window.__ct.sounds.bank().effects.ping?.file === window.__ct.sounds.get(id).fx.file && window.__ct.sounds.board().length === 0, gong.id)
-    && await ok(a, () => window.__ct.ui.drawer.id === 'quick' && !document.querySelector('#app .drawer [data-sfx]')), 'an effect can stand in for a built-in one (the ping) instead, and leaves the soundboard');
+    && await ok(a, () => window.__ct.ui.drawer.id === 'table' && !document.querySelector('#app .drawer [data-sfx]')), 'an effect can stand in for a built-in one (the ping) instead, and leaves the soundboard');
 
   // The mixer: a soundscape built from presets, saved by the GM, listed and played for the player.
   await prepare(a, 'Sound');
@@ -243,14 +243,14 @@ const gm = async (page, other) => {
   await a.waitForFunction(() => window.__ct.sounds.list().some(([, s]) => s.name === 'Moor'));
   const moor = await a.evaluate(() => window.__ct.sounds.list().find(([, s]) => s.name === 'Moor')[0]);
   await shot(a, 'sound-page');
-  // Picked this time from the table itself: the Quick drawer has it by name.
+  // Picked this time from the table itself: the Menu has it by name.
   await a.evaluate(() => window.__ct.ui.prep.close());
-  await a.click('#app .dock [data-slot="quick"]');
+  await a.click('#app .dock [data-slot="table"]');
   await a.click('#app .drawer .chip:text-is("Moor")');
   assert(await ok(b, (id) => window.__ct.sound.playing === `t:${id}` && window.__ct.sound.recording === 'none' && window.__ct.sound.knows(`t:${id}`)
     && window.__ct.sounds.scapeNames()[`t:${id}`] === 'Moor' && window.__ct.sound.els.every((e) => !e.wanted), moor)
     && await ok(a, () => [...document.querySelectorAll('#app .drawer .chip')].some((x) => x.textContent.trim() === 'Moor' && x.classList.contains('on'))),
-    'a mixer soundscape saved by the GM is in the Quick drawer by name, plays for the player when tapped there, and the recording before it is let go');
+    'a mixer soundscape saved by the GM is in the Menu by name, plays for the player when tapped there, and the recording before it is let go');
   // Rename and remove, in the page: no dialogs.
   await prepare(a, 'Sound');
   await a.click(`.sndRow[data-snd="${moor}"] .sndName`);
@@ -262,9 +262,9 @@ const gm = async (page, other) => {
   assert(await ok(b, (id) => !window.__ct.sounds.get(id) && window.__ct.store.get('at:amb') === 'off' && window.__ct.sound.playing === 'off' && window.__ct.sounds.list().length === 2, moor),
     'removing a sound (confirmed in the page) takes it from the table, and the board falls silent by choice');
   await a.evaluate(() => window.__ct.ui.prep.close());
-  await a.click('#app .dock [data-slot="quick"]');
+  await a.click('#app .dock [data-slot="table"]');
   assert(await ok(a, () => { const chips = [...document.querySelectorAll('#app .drawer .chip')].map((x) => x.textContent.trim()); return chips.includes('Harbour') && !chips.some((t) => /moor/i.test(t)); }),
-    'and from the GM\'s Quick drawer');
+    'and from the GM\'s Menu');
   await a.context().close();
   await b.context().close();
 }
@@ -312,7 +312,7 @@ const gm = async (page, other) => {
   await ha.slot('hand');
   await a.fill('#app .drawer input[type=search]', 'orc');
   assert(await ok(a, (key) => { const t = document.querySelector(`#app .drawer .tile[data-key="${key}"]`); return document.querySelectorAll('#app .drawer .tile').length < 6 && t?.title === 'Orc' && /url\(/.test(t.querySelector('i').getAttribute('style') ?? ''); }, `m_${orc.id}`),
-    'the Pieces drawer finds the imported figure by name, with its picture');
+    'the library finds the imported figure by name, with its picture');
   await a.fill('#app .drawer input[type=search]', '');
   assert(await ok(a, (keys) => keys.every((k) => /url\(/.test(document.querySelector(`#app .drawer .tile[data-key="${k}"] i`)?.getAttribute('style') ?? '')), [`m_${orc.id}`, `p_${idol.id}`]), 'and both imported pieces stand on its shelves');
   await a.click(`#app .drawer .tile[data-key="m_${orc.id}"]`);
@@ -486,12 +486,12 @@ const gm = async (page, other) => {
   assert(await a.evaluate(() => { const f = window.__ct.board.minis.get('man').group.children[0].children[2]; return f.material.transparent && f.material.opacity < 0.5 && !f.castShadow; }), 'a hidden model leaves the player\'s table and is a ghost on the GM\'s');
   await a.evaluate(() => { const { session, store: s } = window.__ct; s.set('m:man', null); s.set('b:3,0,6', null); session.setGM(false); });
   await b.waitForFunction(() => !document.body.classList.contains('player'));
-  // Free play again, so the other player may build: their Pieces drawer has both models, each with the picture taken at save.
+  // Free play again, so the other player may build: their library has both models, each with the picture taken at save.
   await b.evaluate(() => window.__ct.session.setMode('build'));
-  await b.click('#app .dock [data-slot="pieces"]');
+  await b.click('#app .dock [data-slot="place"]');
   await b.fill('#app .drawer input[type=search]', 'snowman');
   assert(await ok(b, (key) => { const t = document.querySelector(`#app .drawer .tile[data-key="${key}"]`); return document.querySelectorAll('#app .drawer .tile').length < 6 && t?.title === 'Snowman' && /url\(blob:/.test(t.querySelector('i').getAttribute('style') ?? ''); }, `m_${man.id}`),
-    'the other player\'s Pieces drawer finds the model by name, with that picture');
+    'the other player\'s library finds the model by name, with that picture');
   await b.fill('#app .drawer input[type=search]', 'crate');
   assert(await ok(b, (key) => /url\(blob:/.test(document.querySelector(`#app .drawer .tile[data-key="${key}"] i`)?.getAttribute('style') ?? ''), `p_${crate.id}`), 'and the thing with its own');
   await shot(b, 'models-in-library');
@@ -533,7 +533,7 @@ const gm = async (page, other) => {
   await b.context().close();
 }
 
-// ---- the library: every piece there is stands on the table, and has a tile in the Pieces drawer ----
+// ---- the library: every piece there is stands on the table, and has a tile in the library ----
 {
   console.log('the library');
   const sheet = await join('Zed', 'library-1234', { viewport: { width: 1600, height: 1000 } });
@@ -551,9 +551,9 @@ const gm = async (page, other) => {
   await shot(sheet, 'library');
   const shown = await sheet.evaluate(() => ({ props: window.__ct.board.props.size, minis: [...window.__ct.board.minis.values()].filter((m) => m.group.visible).length }));
   assert(shown.minis === lib.minis && shown.props > 45 && lib.pieces > 75, `the whole library renders on the table: ${lib.pieces} blocks and props, ${lib.minis} minis`);
-  // The same pieces in the Pieces drawer: one tile each, under its name, with a picture (or, for a few, a cube of its colour or its sign).
+  // The same pieces in the library: one tile each, under its name, with a picture (or, for a few, a cube of its colour or its sign).
   await sheet.evaluate(() => window.__ct.session.setMode('build'));
-  await sheet.click('#app .dock [data-slot="pieces"]');
+  await sheet.click('#app .dock [data-slot="place"]');
   await sheet.waitForSelector('#app .drawer .tile');
   const tiles = await sheet.evaluate(() => {
     const { catalog } = window.__ct;
@@ -572,7 +572,7 @@ const gm = async (page, other) => {
     return { want: want.length, missing, misnamed, blank, pictured, plain: want.map(([k]) => k).filter((k) => have.get(k) && !/url\(/.test(have.get(k).querySelector('i')?.getAttribute('style') ?? '')), strangers: [...have.keys()].filter((k) => !want.some(([w]) => w === k)) };
   });
   console.log(`      ${tiles.want} pieces, ${tiles.pictured} with a picture from the sheet; drawn as a cube or a sign instead: ${tiles.plain.join(' ')}${tiles.missing.length ? `; without a tile: ${tiles.missing.join(' ')}` : ''}`);
-  assert(tiles.missing.length === 0 && tiles.misnamed.length === 0 && tiles.strangers.length === 0, `the Pieces drawer has a tile for every piece of the catalog, under its name (${tiles.want}; missing ${tiles.missing.join(' ') || 'none'}; misnamed ${tiles.misnamed.join(' ') || 'none'})`);
+  assert(tiles.missing.length === 0 && tiles.misnamed.length === 0 && tiles.strangers.length === 0, `the library has a tile for every piece of the catalog, under its name (${tiles.want}; missing ${tiles.missing.join(' ') || 'none'}; misnamed ${tiles.misnamed.join(' ') || 'none'})`);
   // (By design a plain block is a cube of its colour and the three plain markers are their sign: src/ui/face.ts.)
   const signs = tiles.plain.filter((k) => k[0] === 'm');
   assert(tiles.blank.length === 0 && tiles.plain.every((k) => k[0] !== 'p') && signs.join() === 'm_marker,m_flag,m_cross',

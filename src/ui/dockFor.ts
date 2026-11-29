@@ -1,6 +1,14 @@
 // What the dock shows. The dock is the only navigation, and it never grows: whatever state
 // the table is in, it holds at most six slots, and a new state swaps them for others.
 // Pure, so every state can be checked (dockFor.test.ts) before any of it is drawn.
+//
+// Every row has the same four kinds of slot, and only those, so that a slot always means the
+// same kind of thing: first the mode (Play or Build — the other one, to go there); then the
+// tools of that mode, each of which says what one finger does on the table (no slot opens a
+// menu of more tools); and last the Menu, the one place for everything that is not a tool. A
+// tool with choices of its own (Place, Land, Measure, Fog) swaps the row for those choices and
+// Done; a tool without (Select, Erase) lights up where it stands. What is selected swaps the
+// row for what can be done to it.
 
 export type Role = 'gm' | 'player' | 'display';
 export type Mode = 'play' | 'build';
@@ -13,8 +21,19 @@ export interface DockState {
   build?: boolean;
   mode: Mode;
   sel: Sel;
-  /** A brush is in hand (Build): its name, and what kind of brush it is. */
-  armed?: { name: string; turns: boolean; sized: boolean; erasing: boolean; sampling: boolean; size: number; mini?: boolean };
+  /**
+   * A brush is in hand (Build): a piece from the library (or a room, a scatter of loose pieces,
+   * the copied area), a Land brush, or the eraser. Its name, and what it allows.
+   */
+  armed?: {
+    kind: 'piece' | 'land' | 'erase'; name: string; turns: boolean; sampling: boolean; size: number; mini?: boolean;
+    /** The Land brush in hand: raise, lower, level, paint. */
+    brush?: string;
+    /** What Paint lays down ("Sand"). */
+    paint?: string;
+    /** A scatter of loose pieces: how many a pour drops. */
+    count?: number;
+  };
   /** Select area is armed (Build): one finger drags a rectangle over the pieces to select. */
   area?: boolean;
   /** Move was tapped: the next touch says where the selection goes. */
@@ -52,8 +71,6 @@ export function dockFor(s: DockState): Slot[] {
   const gm = s.role === 'gm', builds = gm || !!s.build;
   // A mini that is not ours: look, do not touch.
   if (s.sel === 'theirs') return [slot('details', 'Details', 'list'), DONE];
-  // An area is being dragged out: nothing else to do until it is, but call it off.
-  if (gm && s.mode === 'build' && s.area) return [slot('area', 'Area', 'grid', { on: true }), DONE];
   // Build with something selected: what you can do to it, where it stands.
   if (builds && s.mode === 'build' && s.sel !== 'none') {
     return [
@@ -86,29 +103,40 @@ export function dockFor(s: DockState): Slot[] {
       slot('revealAll', 'Reveal all', 'sun', { off: look }), slot('asPlayers', 'As players', 'pawn', { on: look }), DONE,
     ];
   }
+  const MENU = slot('table', 'Menu', 'menu');
   if (!gm && !(builds && s.mode === 'build')) {
     return [
       ...(builds ? [slot('build', 'Build', 'cube')] : []), slot('dice', 'Dice', 'dice'), ...(s.sheets && !s.own ? [slot('sheet', 'Sheet', 'sheet')] : []),
-      slot('ruler', 'Ruler', 'ruler'), slot('chat', 'Chat', 'chat'), slot('table', 'Table', 'table'),
+      slot('ruler', 'Measure', 'ruler'), slot('chat', 'Chat', 'chat'), MENU,
     ];
   }
-  if (s.mode === 'build' && s.armed) {
-    const a = s.armed;
+  const a = s.mode === 'build' ? s.armed : undefined;
+  // Land: the brushes that work the land itself, and how wide they reach.
+  if (a?.kind === 'land') {
+    const b = a.brush;
     return [
-      slot('hand', a.name, 'cube'), slot('rot', 'Turn', 'turn', { off: !a.turns }),
-      slot('size', `Size ${a.size}`, 'grow', { off: !a.sized }), slot('sample', 'Pick', 'pick', { on: a.sampling }),
-      slot('erase', 'Erase', 'erase', { on: a.erasing }), DONE,
+      slot('raise', 'Raise', 'up', { on: b === 'raise' }), slot('lower', 'Lower', 'down', { on: b === 'lower' }),
+      slot('level', 'Flatten', 'line', { on: b === 'level' }), slot('paint', b === 'paint' && a.paint ? a.paint : 'Paint', 'hill', { on: b === 'paint' }),
+      slot('size', `Size ${a.size}`, 'grow'), DONE,
+    ];
+  }
+  // Place: the piece in hand (a tap changes it), which way it faces, and taking one like a piece already on the table.
+  if (a?.kind === 'piece') {
+    return [
+      slot('hand', a.name, 'cube'),
+      a.count ? slot('count', `× ${a.count}`, 'grid') : slot('rot', 'Turn', 'turn', { off: !a.turns }),
+      slot('sample', 'Pick', 'pick', { on: a.sampling }), DONE,
     ];
   }
   if (s.mode === 'build') {
     return [
-      slot('play', 'Play', 'play'), slot('pieces', 'Pieces', 'cube'), slot('make', 'Make', 'spark'),
-      slot('shape', 'Shape', 'hill'), slot('erase', 'Erase', 'erase'), slot('table', 'Table', 'table'),
+      slot('play', 'Play', 'play'), slot('area', 'Select', 'grid', { on: !!s.area }), slot('place', 'Place', 'cube'),
+      slot('land', 'Land', 'hill'), slot('erase', 'Erase', 'erase', { on: a?.kind === 'erase' }), MENU,
     ];
   }
   return [
-    slot('build', 'Build', 'cube'), slot('fight', 'Fight', 'swords'), slot('dice', 'Dice', 'dice'),
-    slot('quick', 'Quick', 'grid'), slot('tools', 'Tools', 'ruler'), slot('table', 'Table', 'table'),
+    slot('build', 'Build', 'cube'), slot('dice', 'Dice', 'dice'), slot('ruler', 'Measure', 'ruler'),
+    slot('fog', 'Fog', 'fog'), slot('fight', 'Fight', 'swords'), MENU,
   ];
 }
 
@@ -120,7 +148,7 @@ export function dockFor(s: DockState): Slot[] {
 export function captionFor(s: DockState): string {
   if (s.role === 'display' || s.sel === 'theirs') return '';
   const gm = s.role === 'gm', builds = gm || !!s.build;
-  if (gm && s.mode === 'build' && s.area) return 'Drag over the pieces to select them';
+  if (builds && s.mode === 'build' && s.area) return 'Drag over the pieces to select them';
   if (builds && s.mode === 'build' && s.sel !== 'none') return s.placing ? 'Tap where it goes' : 'Drag it to move it, or pick an action';
   if (gm && s.mode === 'play' && s.breaking && !s.tool) return 'Break knocks it down; Done leaves it';
   if (s.mode === 'play' && s.tool && 'ruler' in s.tool) {
@@ -133,9 +161,15 @@ export function captionFor(s: DockState): string {
   if (builds && s.mode === 'build' && s.armed) {
     const a = s.armed;
     if (a.sampling) return 'Tap a piece on the table to take one like it';
-    if (a.erasing) return 'Tap or drag over what should go';
-    if (a.sized) return 'Tap or drag over the ground';
+    if (a.kind === 'erase') return 'Tap or drag to erase. The land stays';
+    if (a.kind === 'land') {
+      return a.brush === 'raise' ? 'Tap or drag to raise the land' : a.brush === 'lower' ? 'Tap or drag to lower the land'
+        : a.brush === 'level' ? 'Drag to flatten the land to where you start' : a.brush === 'paint' && a.paint === 'Plants' ? 'Drag to grow plants. Tap Plants to change'
+          : a.brush === 'paint' ? `Drag to paint ${(a.paint ?? 'the ground').toLowerCase()}. Tap it to change`
+          : 'Pick a brush';
+    }
     if (a.mini) return 'Tap where the figure stands';
+    if (a.count) return 'Tap to pour, drag to strew';
     return 'Tap to place, drag to place more';
   }
   return '';

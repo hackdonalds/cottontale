@@ -93,7 +93,7 @@ export function mountFirstRun(ctx: Ctx): FirstRun {
       else notice.say('Ask the GM for a character to move. Until then: look around, measure, roll dice.');
     }
     const mode = s.mode(), armed = s.armed();
-    when(mode === 'build' && !armed, 'build', 'Tap a piece to change it. Pieces puts one in hand.');
+    when(mode === 'build' && !armed, 'build', 'Tap a piece to change it. Place puts one in hand.');
     when(armed, 'brush', 'One finger places, two fingers move the camera.');
     when(mode === 'play' && s.mine(), 'mini', 'Drag a figure to move it. The dock shows what else it can do.');
     when(s.dice.count() > 0, 'dice', 'Dice in hand: drag on the table and let go to throw.');

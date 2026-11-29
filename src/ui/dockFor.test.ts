@@ -1,13 +1,15 @@
 import { describe, expect, it } from 'vitest';
 import { MAX_SLOTS, captionFor, dockFor, type DockState, type Mode, type Role, type Sel } from './dockFor';
 
-const ARMED = { name: 'Barrel', turns: true, sized: false, erasing: false, sampling: false, size: 1 };
+const ARMED = { kind: 'piece' as const, name: 'Barrel', turns: true, sampling: false, size: 1 };
+const LAND = { ...ARMED, kind: 'land' as const, name: 'Raise', turns: false, brush: 'raise', paint: 'Grass' };
+const ERASER = { ...ARMED, kind: 'erase' as const, name: 'Erase', turns: false };
 const ids = (s: DockState) => dockFor(s).map((x) => x.id);
 
 describe('the dock', () => {
   it('never holds more than six slots, never repeats one, and always has something for a seated player', () => {
     for (const role of ['gm', 'player', 'display'] as Role[]) for (const mode of ['play', 'build'] as Mode[]) for (const sel of ['none', 'mini', 'theirs', 'piece'] as Sel[]) {
-      for (const armed of [undefined, ARMED]) for (const sheets of [false, true]) for (const placing of [false, true]) for (const build of [false, true]) {
+      for (const armed of [undefined, ARMED, LAND, ERASER, { ...ARMED, count: 8 }]) for (const sheets of [false, true]) for (const placing of [false, true]) for (const build of [false, true]) {
         const slots = dockFor({ role, build, mode, sel, armed, sheets, placing, hidden: placing });
         expect(slots.length).toBeLessThanOrEqual(MAX_SLOTS);
         expect(new Set(slots.map((s) => s.id)).size).toBe(slots.length);
@@ -25,6 +27,7 @@ describe('the dock', () => {
 
   it('gives a player who may build the Build slot and Build\'s docks, and nothing of the GM\'s', () => {
     expect(ids({ role: 'player', build: true, mode: 'play', sel: 'none', sheets: true })).toEqual(['build', 'dice', 'sheet', 'ruler', 'chat', 'table']);
+    expect(ids({ role: 'player', build: true, mode: 'build', sel: 'none', armed: LAND })).toEqual(ids({ role: 'gm', mode: 'build', sel: 'none', armed: LAND }));
     expect(ids({ role: 'player', build: true, mode: 'build', sel: 'none' })).toEqual(ids({ role: 'gm', mode: 'build', sel: 'none' }));
     expect(ids({ role: 'player', build: true, mode: 'build', sel: 'none', armed: ARMED })).toEqual(ids({ role: 'gm', mode: 'build', sel: 'none', armed: ARMED }));
     expect(ids({ role: 'player', build: true, mode: 'build', sel: 'piece' })).toEqual(['move', 'turn', 'copy', 'remove', 'more', 'done']);
@@ -42,13 +45,31 @@ describe('the dock', () => {
     expect(ids({ role: 'player', mode: 'play', sel: 'theirs' })).toEqual(['details', 'done']);
   });
 
-  it('keeps a brush in hand until Done, with its tools in fixed places', () => {
+  it('puts the mode first, then only tools, then the Menu', () => {
+    expect(ids({ role: 'gm', mode: 'build', sel: 'none' })).toEqual(['play', 'area', 'place', 'land', 'erase', 'table']);
+    expect(ids({ role: 'gm', mode: 'play', sel: 'none' })).toEqual(['build', 'dice', 'ruler', 'fog', 'fight', 'table']);
+    expect(ids({ role: 'player', mode: 'play', sel: 'none' })).toEqual(['dice', 'ruler', 'chat', 'table']);
+    for (const st of [{ role: 'gm', mode: 'build', sel: 'none' }, { role: 'gm', mode: 'play', sel: 'none' }, { role: 'player', mode: 'play', sel: 'none' }] as DockState[]) expect(dockFor(st).at(-1)!.label).toBe('Menu');
+  });
+
+  it('lights a tool without choices where it stands, and swaps in the choices of one that has them', () => {
+    const erasing = dockFor({ role: 'gm', mode: 'build', sel: 'none', armed: ERASER });
+    expect(erasing.map((s) => s.id)).toEqual(ids({ role: 'gm', mode: 'build', sel: 'none' }));
+    expect(erasing.find((s) => s.id === 'erase')!.on).toBe(true);
+    const area = dockFor({ role: 'gm', mode: 'build', sel: 'none', area: true });
+    expect(area.find((s) => s.id === 'area')!.on).toBe(true);
+    const land = dockFor({ role: 'gm', mode: 'build', sel: 'none', armed: LAND });
+    expect(land.map((s) => s.id)).toEqual(['raise', 'lower', 'level', 'paint', 'size', 'done']);
+    expect(land.filter((s) => s.on).map((s) => s.id)).toEqual(['raise']);
+    expect(dockFor({ role: 'gm', mode: 'build', sel: 'none', armed: { ...LAND, brush: 'paint', paint: 'Sand' } }).find((s) => s.id === 'paint')).toMatchObject({ label: 'Sand', on: true });
+  });
+
+  it('keeps a piece in hand until Done, with its choices in fixed places', () => {
     const block = dockFor({ role: 'gm', mode: 'build', sel: 'none', armed: { ...ARMED, name: 'Grass', turns: false } });
-    expect(block.map((s) => s.id)).toEqual(['hand', 'rot', 'size', 'sample', 'erase', 'done']);
+    expect(block.map((s) => s.id)).toEqual(['hand', 'rot', 'sample', 'done']);
     expect(block[0].label).toBe('Grass');
     expect(block[1].off).toBe(true); // a block has no facing, but Turn keeps its place
-    const eraser = dockFor({ role: 'gm', mode: 'build', sel: 'none', armed: { ...ARMED, erasing: true } });
-    expect(eraser.find((s) => s.id === 'erase')!.on).toBe(true);
+    expect(ids({ role: 'gm', mode: 'build', sel: 'none', armed: { ...ARMED, count: 8 } })).toEqual(['hand', 'count', 'sample', 'done']); // a scatter: how many, in Turn's place
   });
 
   it('gives a tool of Play its own dock, with a way out', () => {
@@ -62,7 +83,6 @@ describe('the dock', () => {
 
   it('shows what state the table is in', () => {
     expect(dockFor({ role: 'gm', mode: 'build', sel: 'piece', placing: true })[0].on).toBe(true);
-    expect(ids({ role: 'gm', mode: 'build', sel: 'none', area: true })).toEqual(['area', 'done']); // dragging out an area: only a way out
     expect(ids({ role: 'player', mode: 'play', sel: 'none', area: true })).not.toContain('area');
     const hide = dockFor({ role: 'gm', mode: 'play', sel: 'mini', hidden: true }).find((s) => s.id === 'hide')!;
     expect([hide.on, hide.label]).toEqual([true, 'Hidden']);
@@ -85,7 +105,9 @@ describe('the dock', () => {
     expect(cap({ role: 'player', mode: 'play', sel: 'mini' })).toBe('');
     expect(cap({ role: 'display', mode: 'play', sel: 'none', tool: { ruler: 'line' } })).toBe('');
     expect(cap({ role: 'gm', mode: 'build', sel: 'none', armed: ARMED })).toMatch(/^Tap to place/);
-    expect(cap({ role: 'gm', mode: 'build', sel: 'none', armed: { ...ARMED, erasing: true } })).toMatch(/what should go/);
+    expect(cap({ role: 'gm', mode: 'build', sel: 'none', armed: ERASER })).toMatch(/land stays/);
+    expect(cap({ role: 'gm', mode: 'build', sel: 'none', armed: LAND })).toMatch(/raise the land/);
+    expect(cap({ role: 'gm', mode: 'build', sel: 'none', armed: { ...LAND, brush: 'paint', paint: 'Sand' } })).toMatch(/paint sand/);
     expect(cap({ role: 'gm', mode: 'build', sel: 'none', armed: { ...ARMED, sampling: true } })).toMatch(/take one like it/);
     expect(cap({ role: 'gm', mode: 'build', sel: 'none', armed: { ...ARMED, mini: true } })).toMatch(/figure/);
     expect(cap({ role: 'gm', mode: 'build', sel: 'piece' })).toMatch(/Drag it/);
@@ -97,7 +119,7 @@ describe('the dock', () => {
     expect(cap({ role: 'gm', mode: 'play', sel: 'none', tool: { fog: 'hide', asPlayers: true } })).toMatch(/players see/);
     expect(cap({ role: 'player', mode: 'play', sel: 'none', tool: { fog: 'hide' } })).toBe(''); // not a player's tool
     // Every caption fits one line on the smallest phone.
-    for (const st of [{ role: 'gm', mode: 'build', sel: 'piece' }, { role: 'gm', mode: 'play', sel: 'none', breaking: true }, { role: 'gm', mode: 'play', sel: 'none', tool: { fog: 'reveal' } }] as DockState[]) expect(cap(st).length).toBeLessThanOrEqual(40);
+    for (const st of [{ role: 'gm', mode: 'build', sel: 'none', armed: ERASER }, { role: 'gm', mode: 'build', sel: 'none', armed: { ...LAND, brush: 'paint', paint: 'Gravel' } }, { role: 'gm', mode: 'build', sel: 'piece' }, { role: 'gm', mode: 'play', sel: 'none', breaking: true }, { role: 'gm', mode: 'play', sel: 'none', tool: { fog: 'reveal' } }] as DockState[]) expect(cap(st).length).toBeLessThanOrEqual(40);
   });
 
   it('drops the player\'s Sheet slot while their own character is in the corner', () => {
