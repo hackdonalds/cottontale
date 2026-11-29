@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { MAX_HOTBAR, hotbarKeys, steady } from './library';
+import { MAX_HOTBAR, hotbarKeys, railShelf, steady } from './library';
 
 describe('what the hotbar shows (ui/library.ts)', () => {
   const all = () => true;
@@ -41,5 +41,13 @@ describe('what the hotbar shows (ui/library.ts)', () => {
     expect(steady(prev, ['p_barrel', 'p_crate', 'm_knight'])).toEqual(['p_barrel', 'p_crate', 'm_knight']);
     expect(steady(prev, ['p_barrel', 'b_grass'])).toEqual(['p_barrel', 'b_grass']);
     expect(steady([], ['b_grass'])).toEqual(['b_grass']);
+  });
+});
+
+describe('the rail', () => {
+  it('carries the pieces of one kind under the pinned and recent ones, each once', () => {
+    expect(railShelf(['p_a', 'p_b'], ['p_b', 'p_c', 'p_d', 'p_c'])).toEqual(['p_c', 'p_d']);
+    expect(railShelf([], ['p_a', 'p_b', 'p_c'], 2)).toEqual(['p_a', 'p_b']);
+    expect(railShelf(['p_a'], [])).toEqual([]);
   });
 });

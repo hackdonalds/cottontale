@@ -14,13 +14,15 @@ export interface DockState {
   mode: Mode;
   sel: Sel;
   /** A brush is in hand (Build): its name, and what kind of brush it is. */
-  armed?: { name: string; turns: boolean; sized: boolean; erasing: boolean; sampling: boolean; size: number };
+  armed?: { name: string; turns: boolean; sized: boolean; erasing: boolean; sampling: boolean; size: number; mini?: boolean };
   /** Select area is armed (Build): one finger drags a rectangle over the pieces to select. */
   area?: boolean;
   /** Move was tapped: the next touch says where the selection goes. */
   placing?: boolean;
   /** The table plays by a rules system, so there are character sheets. */
   sheets?: boolean;
+  /** A player's own character is in the corner (ui/portrait.ts), and opens its sheet: the dock needs no Sheet slot. */
+  own?: boolean;
   /** The selected mini is hidden from the players. */
   hidden?: boolean;
   /** A tool of Play is out: the ruler (and which template), or the GM's fog (hiding or revealing; or only looking, as the players see it). */
@@ -86,7 +88,7 @@ export function dockFor(s: DockState): Slot[] {
   }
   if (!gm && !(builds && s.mode === 'build')) {
     return [
-      ...(builds ? [slot('build', 'Build', 'cube')] : []), slot('dice', 'Dice', 'dice'), ...(s.sheets ? [slot('sheet', 'Sheet', 'sheet')] : []),
+      ...(builds ? [slot('build', 'Build', 'cube')] : []), slot('dice', 'Dice', 'dice'), ...(s.sheets && !s.own ? [slot('sheet', 'Sheet', 'sheet')] : []),
       slot('ruler', 'Ruler', 'ruler'), slot('chat', 'Chat', 'chat'), slot('table', 'Table', 'table'),
     ];
   }
@@ -108,4 +110,33 @@ export function dockFor(s: DockState): Slot[] {
     slot('build', 'Build', 'cube'), slot('fight', 'Fight', 'swords'), slot('dice', 'Dice', 'dice'),
     slot('quick', 'Quick', 'grid'), slot('tools', 'Tools', 'ruler'), slot('table', 'Table', 'table'),
   ];
+}
+
+/**
+ * The one line on the dock's top edge while a state of it is modal: what the next touch on the
+ * table does. It lasts as long as the state does (a notice fades; this does not), and says
+ * nothing when a touch does what it always does. Pure, like the slots.
+ */
+export function captionFor(s: DockState): string {
+  if (s.role === 'display' || s.sel === 'theirs') return '';
+  const gm = s.role === 'gm', builds = gm || !!s.build;
+  if (gm && s.mode === 'build' && s.area) return 'Drag over the pieces to select them';
+  if (builds && s.mode === 'build' && s.sel !== 'none') return s.placing ? 'Tap where it goes' : 'Drag it to move it, or pick an action';
+  if (gm && s.mode === 'play' && s.breaking && !s.tool) return 'Break knocks it down; Done leaves it';
+  if (s.mode === 'play' && s.tool && 'ruler' in s.tool) {
+    return s.tool.ruler === 'circle' ? 'Drag out a circle from its middle' : s.tool.ruler === 'cone' ? 'Drag out a cone from its tip' : 'Drag on the table to measure';
+  }
+  if (gm && s.mode === 'play' && s.tool && 'fog' in s.tool) {
+    if (s.tool.asPlayers) return 'This is what the players see';
+    return `Tap a room to ${s.tool.fog === 'hide' ? 'hide' : 'reveal'} it, drag to paint`;
+  }
+  if (builds && s.mode === 'build' && s.armed) {
+    const a = s.armed;
+    if (a.sampling) return 'Tap a piece on the table to take one like it';
+    if (a.erasing) return 'Tap or drag over what should go';
+    if (a.sized) return 'Tap or drag over the ground';
+    if (a.mini) return 'Tap where the figure stands';
+    return 'Tap to place, drag to place more';
+  }
+  return '';
 }

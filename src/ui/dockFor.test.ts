@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { MAX_SLOTS, dockFor, type DockState, type Mode, type Role, type Sel } from './dockFor';
+import { MAX_SLOTS, captionFor, dockFor, type DockState, type Mode, type Role, type Sel } from './dockFor';
 
 const ARMED = { name: 'Barrel', turns: true, sized: false, erasing: false, sampling: false, size: 1 };
 const ids = (s: DockState) => dockFor(s).map((x) => x.id);
@@ -76,5 +76,33 @@ describe('the dock', () => {
     expect(ids({ role: 'gm', mode: 'build', sel: 'none', breaking: true })).not.toContain('break'); // in Build a tap selects
     expect(ids({ role: 'gm', mode: 'play', sel: 'mini', breaking: true })).not.toContain('break'); // a selected figure decides the dock
     expect(ids({ role: 'gm', mode: 'play', sel: 'none', breaking: true, tool: { ruler: 'line' } })).toContain('line');
+  });
+
+  it('captions every modal state, briefly, and nothing else', () => {
+    const cap = (st: DockState) => captionFor(st);
+    expect(cap({ role: 'gm', mode: 'play', sel: 'none' })).toBe('');
+    expect(cap({ role: 'gm', mode: 'build', sel: 'none' })).toBe('');
+    expect(cap({ role: 'player', mode: 'play', sel: 'mini' })).toBe('');
+    expect(cap({ role: 'display', mode: 'play', sel: 'none', tool: { ruler: 'line' } })).toBe('');
+    expect(cap({ role: 'gm', mode: 'build', sel: 'none', armed: ARMED })).toMatch(/^Tap to place/);
+    expect(cap({ role: 'gm', mode: 'build', sel: 'none', armed: { ...ARMED, erasing: true } })).toMatch(/what should go/);
+    expect(cap({ role: 'gm', mode: 'build', sel: 'none', armed: { ...ARMED, sampling: true } })).toMatch(/take one like it/);
+    expect(cap({ role: 'gm', mode: 'build', sel: 'none', armed: { ...ARMED, mini: true } })).toMatch(/figure/);
+    expect(cap({ role: 'gm', mode: 'build', sel: 'piece' })).toMatch(/Drag it/);
+    expect(cap({ role: 'gm', mode: 'build', sel: 'piece', placing: true })).toBe('Tap where it goes');
+    expect(cap({ role: 'gm', mode: 'build', sel: 'none', area: true })).toMatch(/Drag over/);
+    expect(cap({ role: 'gm', mode: 'play', sel: 'none', breaking: true })).toMatch(/Break/);
+    expect(cap({ role: 'player', mode: 'play', sel: 'none', tool: { ruler: 'cone' } })).toMatch(/cone/);
+    expect(cap({ role: 'gm', mode: 'play', sel: 'none', tool: { fog: 'reveal' } })).toMatch(/reveal/);
+    expect(cap({ role: 'gm', mode: 'play', sel: 'none', tool: { fog: 'hide', asPlayers: true } })).toMatch(/players see/);
+    expect(cap({ role: 'player', mode: 'play', sel: 'none', tool: { fog: 'hide' } })).toBe(''); // not a player's tool
+    // Every caption fits one line on the smallest phone.
+    for (const st of [{ role: 'gm', mode: 'build', sel: 'piece' }, { role: 'gm', mode: 'play', sel: 'none', breaking: true }, { role: 'gm', mode: 'play', sel: 'none', tool: { fog: 'reveal' } }] as DockState[]) expect(cap(st).length).toBeLessThanOrEqual(40);
+  });
+
+  it('drops the player\'s Sheet slot while their own character is in the corner', () => {
+    expect(ids({ role: 'player', mode: 'play', sel: 'none', sheets: true, own: true })).toEqual(['dice', 'ruler', 'chat', 'table']);
+    expect(ids({ role: 'player', mode: 'play', sel: 'none', sheets: true })).toEqual(['dice', 'sheet', 'ruler', 'chat', 'table']);
+    expect(ids({ role: 'player', mode: 'play', sel: 'mini', sheets: true, own: true })).toContain('sheet'); // a figure in hand still has its own
   });
 });

@@ -88,7 +88,7 @@ for (const [label, viewport] of [['portrait', { width: 360, height: 640 }], ['la
   /** Nothing overlaps or leaves the screen, every target is big enough, no label is cut off, and the dock holds at most six. */
   const layout = () => p.evaluate(() => {
     const bad = [];
-    const boxes = [...document.querySelectorAll('#app .dock, #app .undo:not([hidden]), #app .drawer:not([hidden])')].map((e) => ({ id: e.className, r: e.getBoundingClientRect() }));
+    const boxes = [...document.querySelectorAll('#app .dock, #app .undo:not([hidden]), #app .drawer:not([hidden]), #app .caption:not([hidden])')].map((e) => ({ id: e.className, r: e.getBoundingClientRect() }));
     let covered = 0;
     for (const a of boxes) {
       covered += a.r.width * a.r.height;

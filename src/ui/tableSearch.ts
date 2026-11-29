@@ -13,6 +13,7 @@ import { searchCommands, type Command, type CommandGroup } from './commands';
 import { esc, h, ico } from './dom';
 import { face, nameOf } from './face';
 import { fold } from './library';
+import { openPhoto } from './photo';
 import { prepPages, type Prep } from './prep';
 
 /** A result: what the search reads (Command), and what the row shows and does. */
@@ -41,7 +42,8 @@ const PAGE_WORDS: Record<string, string[]> = {
 };
 const SKIES: [Sky, string, string][] = [['day', 'Day', 'sun'], ['dusk', 'Dusk', 'sun'], ['night', 'Night', 'moon']];
 
-export function tableSearch({ s, drawer, notice }: Ctx, prep: () => Prep | undefined, dock: (slot: string) => void) {
+export function tableSearch(ctx: Ctx, prep: () => Prep | undefined, dock: (slot: string) => void) {
+  const { s, drawer, notice } = ctx;
   let q = '';
 
   function entries(does: TableDoes): Entry[] {
@@ -63,6 +65,7 @@ export function tableSearch({ s, drawer, notice }: Ctx, prep: () => Prep | undef
     add('Action', 'act:dice', 'Dice and chat', 'dice', () => dock('dice'), { keywords: ['roll', 'd20', 'd6', 'coin', 'message', 'say', 'whisper', 'secret'] });
     add('Action', 'act:quick', 'Quick board', 'grid', () => dock('quick'), { keywords: ['soundboard', 'soundscape', 'ambience', 'sky', 'add a figure'], ...table() });
     add('Action', 'act:tools', 'Tools', 'ruler', () => dock('tools'), { keywords: ['ruler', 'fog', 'floors', 'line of sight', 'ping'] });
+    add('Action', 'act:photo', 'Photo of the table', 'camera', leaving(() => openPhoto(ctx)), { keywords: ['picture', 'screenshot', 'camera', 'snapshot', 'share', 'save'] });
     add('Action', 'act:ruler', 'Ruler', 'ruler', () => dock('ruler'), { keywords: ['measure', 'distance', 'radius', 'cone', 'range', 'template'] });
     add('Action', 'act:fog', 'Fog brush', 'fog', leaving(() => { s.setTool('fog'); notice.say('Drag to hide an area from the players.'); }), { keywords: ['hide', 'cover', 'fog of war', 'darkness'], ...table(gm) });
     const c = s.cutState(), floors = c.level === Infinity ? 'All floors' : `Up to ${c.level}`, FLOORS = ['floors', 'cutaway', 'roof', 'inside', 'storey', 'upstairs'];

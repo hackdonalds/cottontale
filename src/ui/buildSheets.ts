@@ -15,7 +15,7 @@ import type { Notice } from './notice';
 
 export interface Ctx { s: Session; drawer: Drawer; notice: Notice }
 type Cat = 'all' | 'ground' | 'walls' | 'things' | 'figures';
-type Shelf = { name: string; cat: Cat; keys: string[] };
+export type Shelf = { name: string; cat: Cat; keys: string[] };
 
 const RECENT = 'recent2', FAVS = 'favs2';
 const readList = (name: string, max: number): string[] => { try { const v = JSON.parse(ls.get(name) ?? '[]'); return Array.isArray(v) ? v.filter((k) => typeof k === 'string').slice(0, max) : []; } catch { return []; } };
@@ -38,23 +38,38 @@ export function armKey(s: Session, key: string): void {
   if (key[0] === 'm') s.armMini(key.slice(2)); else s.arm(key.slice(2));
 }
 
+/** Every shelf of the library, in order: pins, recents, the theme's own, then Ground, Walls and doors, the things, the figures. Shelves with nothing on them are left out. */
+export function libraryShelves(s: Session): Shelf[] {
+  const keys = (kind: string, ids: string[] = []) => ids.map((id) => `${kind}_${id}`).filter((k) => nameOf(k) !== null);
+  const t = s.gameTheme(), own = (sh: Record<string, string[]>) => { const n = Object.keys(sh), mine = (x: string) => sh[x].length > 0 && sh[x].every((id) => id.includes(':')); return [...n.filter(mine), ...n.filter((x) => !mine(x))]; };
+  const list: Shelf[] = [
+    { name: 'Favourites', cat: 'all', keys: favourites().filter((k) => nameOf(k) !== null) },
+    { name: 'Recent', cat: 'all', keys: readRecent().filter((k) => nameOf(k) !== null) },
+    ...(t ? [{ name: `${t.icon} ${t.name}`, cat: 'all' as Cat, keys: [...keys('b', t.pieces.blocks), ...keys('p', t.pieces.props), ...keys('m', t.pieces.minis)] }] : []),
+    { name: 'Ground', cat: 'ground', keys: keys('b', BLOCK_SHELVES.Terrain) },
+    { name: 'Walls and doors', cat: 'walls', keys: [...keys('p', PROP_SHELVES.Structures), ...keys('b', BLOCK_SHELVES.Building)] },
+    ...own(PROP_SHELVES).filter((n) => n !== 'Structures').map((n): Shelf => ({ name: n, cat: 'things', keys: keys('p', PROP_SHELVES[n]) })),
+    ...own(MINI_SHELVES).map((n): Shelf => ({ name: n, cat: 'figures', keys: keys('m', MINI_SHELVES[n]) })),
+  ];
+  return list.filter((x) => x.keys.length);
+}
+
+/** The four kinds of piece a rail can show, and what to call them. */
+export const RAIL_CATS = ['ground', 'walls', 'things', 'figures'] as const;
+export type RailCat = typeof RAIL_CATS[number];
+export const CAT_NAMES: Record<RailCat, string> = { ground: 'Ground', walls: 'Walls and doors', things: 'Things', figures: 'Figures' };
+export const CAT_ICONS: Record<RailCat, string> = { ground: 'hill', walls: 'wall', things: 'chair', figures: 'pawn' };
+/** Which of the four a piece is on (the first shelf that holds it), or null for one no shelf has. */
+export function catOf(shelves: readonly Shelf[], key: string): RailCat | null {
+  return (shelves.find((x) => x.cat !== 'all' && x.keys.includes(key))?.cat as RailCat | undefined) ?? null;
+}
+/** Every piece of one kind, each once, in shelf order. */
+export const catKeys = (shelves: readonly Shelf[], cat: RailCat): string[] => [...new Set(shelves.filter((x) => x.cat === cat).flatMap((x) => x.keys))];
+
 /** The library: every piece this table has, by shelf, with one search across all of it. */
 export function piecesSheet({ s, drawer }: Ctx): DrawerOpts {
   let q = '', cat: Cat = 'all', pinning = false;
-  const shelves = (): Shelf[] => {
-    const keys = (kind: string, ids: string[] = []) => ids.map((id) => `${kind}_${id}`).filter((k) => nameOf(k) !== null);
-    const t = s.gameTheme(), own = (sh: Record<string, string[]>) => { const n = Object.keys(sh), mine = (x: string) => sh[x].length > 0 && sh[x].every((id) => id.includes(':')); return [...n.filter(mine), ...n.filter((x) => !mine(x))]; };
-    const list: Shelf[] = [
-      { name: 'Favourites', cat: 'all', keys: favourites().filter((k) => nameOf(k) !== null) },
-      { name: 'Recent', cat: 'all', keys: readRecent().filter((k) => nameOf(k) !== null) },
-      ...(t ? [{ name: `${t.icon} ${t.name}`, cat: 'all' as Cat, keys: [...keys('b', t.pieces.blocks), ...keys('p', t.pieces.props), ...keys('m', t.pieces.minis)] }] : []),
-      { name: 'Ground', cat: 'ground', keys: keys('b', BLOCK_SHELVES.Terrain) },
-      { name: 'Walls and doors', cat: 'walls', keys: [...keys('p', PROP_SHELVES.Structures), ...keys('b', BLOCK_SHELVES.Building)] },
-      ...own(PROP_SHELVES).filter((n) => n !== 'Structures').map((n): Shelf => ({ name: n, cat: 'things', keys: keys('p', PROP_SHELVES[n]) })),
-      ...own(MINI_SHELVES).map((n): Shelf => ({ name: n, cat: 'figures', keys: keys('m', MINI_SHELVES[n]) })),
-    ];
-    return list.filter((x) => x.keys.length);
-  };
+  const shelves = () => libraryShelves(s);
   return {
     title: 'Pieces', height: 'full',
     render(body) {
@@ -78,7 +93,7 @@ export function piecesSheet({ s, drawer }: Ctx): DrawerOpts {
         star.setAttribute('aria-pressed', String(pinning));
         star.title = pinning ? 'Done pinning' : 'Pin favourites: tap pieces to pin them';
         star.setAttribute('aria-label', star.title);
-        if (pinning) grid.append(h('p', { class: 'hint', text: 'Tap a piece to pin it, or to take its pin off. Pinned pieces lead the row above the dock.' }));
+        if (pinning) grid.append(h('p', { class: 'hint', text: 'Tap a piece to pin it, or to take its pin off. Pinned pieces lead the rail at the edge of the table.' }));
         const all = shelves();
         if (q.trim()) {
           const seen = new Set<string>(), items = all.filter((x) => x.cat !== 'all').flatMap((x) => x.keys).filter((k) => !seen.has(k) && seen.add(k)).map((key) => ({ key, name: nameOf(key)! }));

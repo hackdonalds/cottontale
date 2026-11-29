@@ -3,3 +3,11 @@
 .picks .pick { min-width: 0; min-height: 56px; justify-content: flex-start; gap: 10px; padding: 8px 12px; text-align: left; font-weight: 600; }
 .picks .pick i { flex: none; font-style: normal; font-size: 28px; line-height: 1; }
 .picks .pick span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* Theme cards: a picture of the look — its sky behind a few of its pieces — over its name. */
+.picks .pick.card { flex-direction: column; align-items: stretch; gap: 4px; min-height: 90px; padding: 0 0 7px; overflow: hidden; background: linear-gradient(180deg, var(--sky, #3f7391) 0%, #2b211b 78%); }
+.picks .pick.card em { display: flex; justify-content: center; align-items: flex-end; gap: 0; height: 54px; padding-top: 6px; font-style: normal; }
+.picks .pick.card em i { width: 46px; height: 46px; margin: 0 -6px; background: no-repeat; background-color: transparent; font-size: 30px; display: grid; place-items: center; filter: drop-shadow(0 3px 3px rgba(0, 0, 0, .45)); }
+.picks .pick.card em i:nth-child(2) { width: 50px; height: 50px; z-index: 1; }
+.picks .pick.card span { display: flex; align-items: center; justify-content: center; gap: 6px; padding: 0 8px; }
+.picks .pick.card span i { font-size: 18px; }
+.picks .pick.card.on { box-shadow: 0 0 0 2px var(--acc); }

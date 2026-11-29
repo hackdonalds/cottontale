@@ -100,6 +100,10 @@ for (const [label, viewport] of [['portrait', { width: 360, height: 640 }], ['la
   await settle(300);
   const start = await order();
   assert(start.table.split(',').length === 7 && start.shown === start.table, `Start puts all seven in the fight, listed in turn order (${start.shown})`);
+  // A round begins: it is said across the table for a moment, and the strip shows faces, the one acting large.
+  const began = await p.evaluate(() => { const c = document.querySelector('#app .title-card'), t = document.querySelector('#app .turn'); return { card: !c.hidden && c.textContent, faces: t.querySelectorAll('.who i.face').length, big: t.querySelectorAll('.who i.face:not(.next-up)').length, events: getComputedStyle(c).pointerEvents }; });
+  assert(/Round 1/.test(began.card || '') && began.events === 'none', `Round 1 is said across the table, and a touch goes through it (${began.card})`);
+  assert(began.faces === 3 && began.big === 1, `the turn strip has the face of who acts and of the two after (${began.faces} faces)`);
   const grips = await p.evaluate(() => [...document.querySelectorAll('.drawer .fighter .grip')].map((g) => { const r = g.getBoundingClientRect(); return { w: r.width, h: r.height, ta: getComputedStyle(g).touchAction, tag: g.tagName, label: g.getAttribute('aria-label') }; }));
   assert(grips.length === 7 && grips.every((g) => g.tag === 'BUTTON' && g.w >= 44 && g.h >= 44 && g.ta === 'none' && g.label), `every row in the fight has a grip: a real button, ${Math.round(grips[0]?.w)}x${Math.round(grips[0]?.h)}, that does not scroll the list`);
   await fits('fight, with grips');
@@ -198,6 +202,20 @@ for (const [label, viewport] of [['portrait', { width: 360, height: 640 }], ['la
   now = await order();
   assert(now.table.split(',')[0] === last && now.shown === now.table, `a typed initiative still puts a figure where its number says (${now.table})`);
 
+  // Hit points that change rise from the figure as a number, and fade by themselves.
+  const floated = await p.evaluate(async () => {
+    const { session, store, board } = window.__ct, v = store.get('m:extra-0');
+    board.commit([['m:extra-0', { ...v, mhp: 12, hp: 12 }]]);
+    board.focusMini('extra-0');
+    await new Promise((r) => setTimeout(r, 900));
+    session.hurt(-5, ['extra-0']);
+    session.hurt(3, ['extra-0']);
+    const spot = board.spotOf('extra-0'), f = [...document.querySelectorAll('#app .floater')];
+    return { said: f.map((x) => `${x.className}:${x.textContent}`).join(), near: f.every((x) => Math.abs(parseFloat(x.style.left) - spot.x) < 40 && parseFloat(x.style.top) < spot.y), at: f.map((x) => `${x.style.left},${x.style.top}`).join(' '), spot: spot && `${Math.round(spot.x)},${Math.round(spot.y)}`, hp: store.get('m:extra-0').hp };
+  });
+  assert(floated.said === 'floater hurt:\u22125,floater heal:+3' && floated.near && floated.hp === 10, `damage and healing rise from the figure (${floated.said} at ${floated.at} over ${floated.spot}, hp ${floated.hp})`);
+  await settle(1800);
+  assert(await p.evaluate(() => !document.querySelector('#app .floater')), 'and are gone a moment later');
   await p.evaluate(() => window.__ct.session.endFight());
   await settle();
   assert(await p.evaluate(() => !document.querySelector('.drawer .grip') && [...window.__ct.store.keys('m:')].every((k) => window.__ct.store.get(k).io === undefined && window.__ct.store.get(k).ini === undefined)), 'End fight clears the order, the hand-made part too');

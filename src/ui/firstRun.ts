@@ -11,8 +11,8 @@ import type { GameTheme } from '../theme';
 import { btn, esc, h } from './dom';
 import type { Ctx } from './buildSheets';
 import type { DrawerOpts } from './drawer';
-import { face } from './face';
-import { stepFor, type Step } from './firstStep';
+import { face, nameOf } from './face';
+import { cardPieces, stepFor, type Step } from './firstStep';
 import { mountHints } from './hints';
 
 /** Hand the invite link to the phone's share sheet, or failing that to the clipboard. */
@@ -41,8 +41,8 @@ function startSheet(ctx: Ctx): DrawerOpts {
       ));
       else body.append(h('p', { class: 'hint', text: themes.length ? 'Pick a look. A first scene is built for you, and you can ask for another.' : 'Fetching the themes…' }));
       body.append(h('div', { class: 'picks' }, ...themes.map((t) => h('button', {
-        type: 'button', class: `pick${t.id === cur ? ' on' : ''}`, 'data-theme': t.id, 'aria-pressed': String(t.id === cur),
-        html: `<i>${esc(t.icon)}</i><span>${esc(t.name)}</span>`, onclick: () => pick(t),
+        type: 'button', class: `pick card sky-${t.mood.sky}${t.id === cur ? ' on' : ''}`, 'data-theme': t.id, 'aria-pressed': String(t.id === cur),
+        html: `<em>${cardPieces(t.pieces, (k) => nameOf(k) !== null).map((k) => face(k)).join('')}</em><span><i>${esc(t.icon)}</i>${esc(t.name)}</span>`, onclick: () => pick(t),
       }))));
       body.append(h('div', { class: 'chips' },
         !scene && btn('Starter scene', () => { s.starterScene(); drawer.close(); notice.say('A cottage in a clearing. Undo takes it away again.'); }, { icon: 'map', title: 'A small ready-made scene with three figures' }),

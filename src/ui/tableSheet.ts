@@ -8,6 +8,7 @@ import { btn, h } from './dom';
 import type { Ctx } from './buildSheets';
 import type { DrawerOpts } from './drawer';
 import { prepPages, type Prep } from './prep';
+import { openPhoto } from './photo';
 import { tableSearch } from './tableSearch';
 
 /** `dock` runs what a slot of the dock does, by its id (ui/dock.ts): the search reaches them all. */
@@ -30,6 +31,7 @@ export function tableSheet(ctx: Ctx, prep: () => Prep | undefined, dock: (slot: 
         h('div', { class: 'chips' }, ...s.people().map((p) => h('span', { class: 'person', style: `--c:${p.color}`, text: `${p.name}${gms.includes(p.id) ? ' · GM' : ''}${p.id === s.meId ? ' (you)' : ''}` })), ...screenChips(s)),
         h('div', { class: 'chips' },
           btn('Invite someone', () => void share(), { icon: 'link', cls: 'primary' }),
+          btn('Photo', () => openPhoto(ctx), { icon: 'camera', title: 'Hide everything but the table and take a picture of it' }),
           btn(gm ? 'Stop being the GM' : 'Become the GM', () => { s.setGM(!gm); }, { icon: 'crown', on: gm }),
           gm && btn(`Everyone can build: ${s.free() ? 'on' : 'off'}`, () => s.setFree(!s.free()), { icon: 'cube', on: s.free(), title: 'Let the players build too. Fog, hidden things and other figures stay yours' }),
         ),

@@ -39,8 +39,8 @@ export const ls = {
 
 /** What the chrome is told. Everything else it reads off the session when `changed` fires. */
 export interface SessionHooks {
-  /** One line for the table: what just happened, or what to do next. */
-  notice(text: string): void;
+  /** One line for the table: what just happened, or what to do next. `who`: it is about someone (named in their colour). */
+  notice(text: string, who?: { name: string; color: string }): void;
   /** A line for the dice and chat log (HTML, already escaped). `mine`: nothing the reader missed. */
   log(html: string, mine?: boolean): void;
   /** Dice landed: the result, large, and who rolled what. */
@@ -49,6 +49,10 @@ export interface SessionHooks {
   changed(): void;
   /** A finger took hold of the dice over the table: whatever covers the table steps aside. */
   grabbed(): void;
+  /** A figure on this board that this seat can see lost (`by` < 0) or gained hit points, from anyone's hand. */
+  hit?(id: string, by: number): void;
+  /** This device came to another board (not the first one it opened on): its name, for a moment over the scene. */
+  entered?(name: string): void;
 }
 
 export interface SessionOpts {
@@ -170,11 +174,20 @@ export async function startSession({ canvas, name, code, relays, color: myColor,
   let rules: SystemUI | undefined;
   store.onChange = (k, v, prev) => {
     board.apply(k, v, prev);
+    if (state.ready && k.startsWith('m:')) hitPoints(k.slice(2), v as MiniVal | null, prev as MiniVal | null);
     rules?.onStore(k, v, prev);
     packs.packChanged(k); // the GM's own pieces (packs.ts)
     later(); // role, turn order and the chrome follow the store
     saveTimer ??= setTimeout(() => { saveTimer = undefined; save(); }, 1500);
   };
+
+  /** Hit points went up or down on a figure we can see: say by how much, at the figure. */
+  function hitPoints(id: string, v: MiniVal | null, prev: MiniVal | null): void {
+    if (!v || !prev || !hooks.hit) return;
+    const now = v.hp ?? v.mhp, was = prev.hp ?? prev.mhp;
+    if (typeof now !== 'number' || typeof was !== 'number' || now === was || !shown(v)) return;
+    hooks.hit(id, now - was);
+  }
 
   // Restore our local copy of this table, then let the relays fill in the rest.
   const unconfirmed = new Set<string>();
@@ -235,6 +248,8 @@ export async function startSession({ canvas, name, code, relays, color: myColor,
       case 'chat':
         if (msg.to && msg.to !== meId) break; // a whisper for someone else
         hooks.log(`${who(from)}${msg.to ? ' <span class="sys">whispers</span>' : ''}: ${esc(String(msg.m).slice(0, 300))}`);
+        // Said at the table: it is heard over the table too, for a moment, in the speaker's colour.
+        hooks.notice(`${msg.to ? '(whispers) ' : ''}${String(msg.m).slice(0, 90)}`, { name: net.nameOf(from), color: net.colorOf(from) });
         break;
       case 'ruler': {
         const r = elsewhere ? null : msg.r;
@@ -660,6 +675,7 @@ export async function startSession({ canvas, name, code, relays, color: myColor,
   const activeBoard = () => { const a = setting(store, 'board', ''); return boardList().some((b) => b.id === a) ? a : ''; };
   /** Point this device at another board and redraw the table from it. */
   function enter(id: string): void {
+    if (state.ready && id !== here) hooks.entered?.(boardName(id));
     here = id;
     store.setBoard(id);
     board.clear();

@@ -126,3 +126,27 @@ piece of chrome goes through `layout()` in `scripts/e2e-shell.mjs` (screen budge
    Biggest step: e2e `hotbar` and `shell` change with it.
 8. **Moments.** Board title card when the GM brings everyone to a board; photo mode (chrome hidden, the canvas saved
    or shared with the Web Share API); picture cards in Start with… (pictures rendered with the thumbs script).
+
+## What was built (29–30 Nov 2026)
+
+All eight steps, on the branch `game-ui-research`:
+
+1. **Dock caption** — `captionFor` in `src/ui/dockFor.ts` (tested), drawn by `src/ui/dock.ts`: one line on the dock's top edge
+   for every modal state; a touch goes through it; it steps up over the turn strip.
+2. **Stacked notices** — `src/ui/notice.ts`: the newest line stays `.notice`, up to two older ones step down beside it and
+   fade on their own; chat from others is said over the table with the speaker's name in their colour.
+3. **Floating numbers** — `src/ui/floaters.ts`: damage and healing rise from the figure on every device that can see it
+   (also the table screen), driven by `SessionHooks.hit` from the store, so it works whoever made the change. Dice already
+   show their faces over where they land, so rolls are not repeated.
+4. **Turn faces and round banner** — the turn strip shows who acts (face ringed in their colour, HP) and the next two;
+   "Round N" crosses the table when a round begins (on the table screen too).
+5. **Player portrait** — `src/ui/portrait.ts`: a player's own figure in the top corner; it opens the sheet (or finds the
+   figure), and the player's dock drops its Sheet slot (`DockState.own`).
+6. **Ghost tint** — the carried selection's ghost (already there) is now green where it fits and red where it does not.
+7. **Edge rail** — `src/ui/hotbar.ts`: the hotbar became a column on the right edge with a head that picks the kind of
+   piece (it follows the piece in hand), then pins and recents, then more of that kind (`railShelf`, tested).
+8. **Moments** — the board's name over the scene on arrival (`SessionHooks.entered`); photo mode (`src/ui/photo.ts`,
+   `board.snapshot()`), from Table, Tools and the search; "Start with…" draws themes as picture cards (`cardPieces`, tested).
+
+Checked: unit tests; the shell, hotbar, fight, rules suites carry new checks (caption, notices, photo mode, rail, round
+banner and faces, floating numbers, the portrait, the board title card).
