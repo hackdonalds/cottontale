@@ -4,8 +4,9 @@ import { BLOCKS, BLOCK_SHELVES, MINIS, MINI_SHELVES, PROPS, PROP_SHELVES, makeMi
 import { kindOf, known as has, namespaceOf, onRegistry, pieceId, registerPack, registered, unregisterPack } from './registry';
 import { decode, kindsFor, reading, results, rollValues, shape, simulate, type Kind } from './dice';
 import { deriveRoom, pack, seal, unpack, unseal } from './net';
-import { canControl, columnTop, dressing, edgeBetween, ek, grow, levelTo, resurface, sculpt, eyesOf, canBuild, fullPowers, measure, miniShown, nextTurn, roomEdges, sees, turnOrder, type MiniVal } from './rules';
-import { GROUND_IDS, buildTerrain } from './terrain';
+import { canControl, columnTop, dressing, edgeBetween, ek, grow, levelTo, poolBed, resurface, sculpt, eyesOf, canBuild, fullPowers, measure, miniShown, nextTurn, roomEdges, sees, turnOrder, type MiniVal } from './rules';
+import { GROUND_IDS, buildTerrain, type Column } from './terrain';
+import { LIQUID, buildLiquid } from './liquid';
 import { MAX_GROUNDS } from './groundlook';
 import { MAX_ROOM_KINDS, PRESETS, THEMES, addPresets, generate as build, loadPresets, parsePreset, roomName, type GenOpts, type GenRoom, type KnownPiece, type Preset, type Theme } from './gen';
 import { EDGES, edgeBetween as between, nextLight } from './rules';
@@ -657,8 +658,37 @@ describe('library', () => {
   });
 });
 
+describe('land under a liquid', () => {
+  const put = (s: Store) => (k: string, v: unknown) => { s.set(k, v); };
+  it('lowers and raises the bed and leaves the surface where it is', () => {
+    const s = new Store('gm');
+    for (let y = 0; y < 3; y++) s.set(`b:0,${y},0`, { i: 'sand' });
+    s.set('b:0,3,0', { i: 'water' });
+    expect(poolBed(s, 0, 0)).toEqual({ top: 3, low: 3, id: 'water', bed: 'sand' });
+    expect(sculpt(s, 0, 0, 1, put(s))).toBe(false); // already as shallow as it goes: Raise never dries a pool
+    expect(sculpt(s, 0, 0, -1, put(s))).toBe(true);
+    expect(sculpt(s, 0, 0, -1, put(s))).toBe(true);
+    expect(poolBed(s, 0, 0)).toEqual({ top: 3, low: 1, id: 'water', bed: 'sand' });
+    expect(sculpt(s, 0, 0, -1, put(s))).toBe(false); // the table keeps its last layer of ground
+    expect(sculpt(s, 0, 0, 1, put(s))).toBe(true);
+    expect(poolBed(s, 0, 0)).toEqual({ top: 3, low: 2, id: 'water', bed: 'sand' });
+    expect(columnTop(s, 0, 0)).toEqual({ y: 3, id: 'water' });
+    levelTo(s, 0, 0, 0, put(s)); // Flatten leaves a pool be
+    expect(poolBed(s, 0, 0)?.low).toBe(2);
+  });
+  it('gives a pool poured straight onto the table a bed of its own when it is raised', () => {
+    const s = new Store('gm');
+    s.set('b:0,0,0', { i: 'lava' });
+    s.set('b:0,1,0', { i: 'lava' });
+    expect(poolBed(s, 0, 0)).toEqual({ top: 1, low: 0, id: 'lava', bed: null });
+    expect(sculpt(s, 0, 0, -1, put(s))).toBe(false);
+    expect(sculpt(s, 0, 0, 1, put(s))).toBe(true);
+    expect(s.get('b:0,0,0')).toEqual({ i: LIQUID.lava.bed });
+  });
+});
+
 describe('terrain', () => {
-  const cols = (cells: [number, number, number, string][]) => new Map(cells.map(([x, y, z, id]) => [`${x},${z}`, { y, id }]));
+  const cols = (cells: [number, number, number, string][]) => new Map<string, Column>(cells.map(([x, y, z, id]) => [`${x},${z}`, { y, id }]));
   const heights = (t: ReturnType<typeof buildTerrain>, x: number, z: number) => {
     const p = t.geometry.getAttribute('position'), out: number[] = [];
     for (let i = 0; i < p.count; i++) if (Math.abs(p.getX(i) - x) < 1e-6 && Math.abs(p.getZ(i) - z) < 1e-6) out.push(p.getY(i));
@@ -711,6 +741,50 @@ describe('terrain', () => {
     expect(over.count).toBe(p.count);
     for (let i = 0; i < p.count; i++) if (Math.abs(p.getX(i) - 2.5) < 0.19 && Math.abs(p.getZ(i) - 5.5) < 0.19) expect(over.getW(i)).toBe(0);
     expect(Math.max(...(over.array as Float32Array).filter((_, i) => i % 4 === 3))).toBe(1);
+  });
+
+  it('carries the ground on under a liquid as its bed, and lays the liquid over it as one sheet', () => {
+    // A pool two cells long in a hollow: shallow at one end, a level deeper at the other, grass all round at level 3.
+    const cells: [number, number, number, string][] = [];
+    for (let x = 0; x < 4; x++) for (let z = 0; z < 3; z++) cells.push([x, 2, z, 'grass']);
+    const land = cols(cells);
+    land.set('1,1', { y: 2, id: 'water', under: { y: 1, id: 'sand' } });
+    land.set('2,1', { y: 2, id: 'water', under: { y: 0, id: 'sand' } });
+    const t = buildTerrain(land, () => 0);
+    expect(heights(t, 1.3, 1.3)).toEqual([2]); // the bed, on its level pad
+    expect(heights(t, 2.7, 1.7)).toEqual([1]);
+    expect(t.height(1, 1, 10, 10)).toBe(2);
+    expect(t.height(0, 1, 10, 10)).toBe(3);
+    const at = (x: number, z: number) => t.map.data[((z - t.map.z0) * t.map.w + x - t.map.x0) * 4];
+    expect(at(1, 1)).toBe(GROUND_IDS.indexOf('sand')); // the shader is told what the bed is made of
+
+    const pools = new Map([...land].filter(([, c]) => LIQUID[c.id]));
+    const sheet = buildLiquid('water', pools, t.height, (x, z) => !land.has(`${x},${z}`))!;
+    const p = sheet.geometry.getAttribute('position'), d = sheet.geometry.getAttribute('depth');
+    const level = 3 - LIQUID.water.low;
+    let deepest = 0, ashore = 0;
+    for (let i = 0; i < p.count; i++) {
+      expect(p.getY(i)).toBeCloseTo(level); // one level sheet
+      deepest = Math.max(deepest, d.getX(i));
+      if (d.getX(i) < 0) ashore++;
+    }
+    expect(deepest).toBeCloseTo(level - 1); // over the deep end's pad
+    expect(ashore).toBeGreaterThan(0); // it reaches in under the banks, where the land hides it
+    expect(sheet.cells.every((c) => c[1] === 2 && c[2] === 1 && (c[0] === 1 || c[0] === 2))).toBe(true);
+    expect(buildLiquid('lava', pools, t.height, () => false)).toBeNull();
+  });
+
+  it('pours a liquid from a higher level into a lower one, and lights the table from lava', () => {
+    const land = cols([]);
+    land.set('0,0', { y: 3, id: 'lava', under: { y: 2, id: 'basalt' } });
+    land.set('1,0', { y: 1, id: 'lava', under: { y: 0, id: 'basalt' } });
+    const t = buildTerrain(land, () => 0), sheet = buildLiquid('lava', land, t.height, (x, z) => !land.has(`${x},${z}`))!;
+    const p = sheet.geometry.getAttribute('position'), f = sheet.geometry.getAttribute('fall');
+    const falling: number[] = [];
+    for (let i = 0; i < p.count; i++) if (f.getX(i) === 1) falling.push(p.getY(i));
+    expect(Math.max(...falling)).toBeCloseTo(4 - LIQUID.lava.low); // from the level above
+    expect(Math.min(...falling)).toBeCloseTo(2 - LIQUID.lava.low); // down to the level below
+    expect(sheet.lights.length).toBeGreaterThan(0);
   });
 
   it('builds the same land whatever order the columns come in', () => {

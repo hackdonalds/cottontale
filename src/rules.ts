@@ -8,6 +8,7 @@
 // the code.
 import { BLOCKS } from './catalog';
 import { GROUND } from './terrain';
+import { LIQUID } from './liquid';
 import type { Store } from './store';
 
 /** `l`: for something that sheds light, how strongly (absent = as modelled, 0 = unlit). */
@@ -361,15 +362,38 @@ function carry(store: Store, x: number, z: number, from: number, by: number, put
   }
 }
 
+/** Under a liquid at the top of a column: the level of the lowest block of it, and what that lies on (null: the bare table). */
+export function poolBed(store: Store, x: number, z: number): { top: number; low: number; id: string; bed: string | null } | null {
+  const top = columnTop(store, x, z);
+  if (!top || !LIQUID[top.id]) return null;
+  let low = top.y;
+  while (low > 0 && store.get<CellVal>(bk(x, low - 1, z))?.i === top.id) low--;
+  return { top: top.y, low, id: top.id, bed: (low > 0 && store.get<CellVal>(bk(x, low - 1, z))?.i) || null };
+}
+
 /**
  * Raise (`by` 1) or lower (-1) the ground of one column by a level. Only natural ground
- * moves: floors, paving and water stay as they were built. What stands on it rides along.
+ * moves: floors and paving stay as they were built. What stands on it rides along.
+ * Under a liquid it is the bed that moves and the surface that stays: lowering makes it
+ * deeper, raising shallower, but never dry (painting other ground over it does that).
  */
 export function sculpt(store: Store, x: number, z: number, by: 1 | -1, put: Put): boolean {
   const top = columnTop(store, x, z);
   if (!top) {
     if (by > 0) put(bk(x, 0, z), { i: 'grass' });
     return by > 0;
+  }
+  const pool = poolBed(store, x, z);
+  if (pool) {
+    if (by > 0) {
+      if (pool.low === pool.top) return false;
+      put(bk(x, pool.low, z), { i: pool.bed && GROUND[pool.bed] ? pool.bed : LIQUID[pool.id].bed });
+      return true;
+    }
+    // (The table always keeps its last layer of ground, under water too.)
+    if (!pool.bed || !GROUND[pool.bed] || pool.low <= 1) return false;
+    put(bk(x, pool.low - 1, z), { i: pool.id });
+    return true;
   }
   if (!GROUND[top.id]) return false;
   const on = store.get<CellVal>(bk(x, top.y + 1, z));
@@ -390,6 +414,7 @@ export function sculpt(store: Store, x: number, z: number, by: 1 | -1, put: Put)
 export function levelTo(store: Store, x: number, z: number, y: number, put: Put): void {
   for (let i = 0; i < MAX_Y; i++) {
     const top = columnTop(store, x, z);
+    if (top && LIQUID[top.id]) return; // a pool has a level of its own
     const at = top ? top.y : -1;
     if (at === y || !sculpt(store, x, z, at < y ? 1 : -1, put)) return;
   }

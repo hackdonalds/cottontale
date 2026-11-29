@@ -45,20 +45,8 @@ export function setGroundMap(map: GroundMap): void {
   AT.value.set(map.x0, map.z0, map.w, map.h);
 }
 
-const HEAD = /* glsl */ `
-uniform sampler2D groundMap;
-uniform vec4 groundAt;
-uniform vec4 groundCol[${MAX_GROUNDS}];
-uniform vec4 groundLook[${MAX_GROUNDS}];
-varying vec4 vOver;
-float gKind;
-float gRough = -1.0;
-float gBump = 0.0;
-// From the middle of one cell to the middle of the next: as terrain.ts shapes the bank between them.
-float gEase(float f) {
-  float t = clamp((f - 0.2) / 0.6, 0.0, 1.0);
-  return t + (t * t * (3.0 - 2.0 * t) - t) * 0.6;
-}
+/** Stones lying side by side, for any shader that wants them: `gCells` and the dice it rolls, `gHash`. */
+export const CELLS = /* glsl */ `
 vec2 gHash(vec2 p) {
   p = vec2(dot(p, vec2(127.1, 311.7)), dot(p, vec2(269.5, 183.3)));
   return fract(sin(p) * 43758.5453);
@@ -74,6 +62,22 @@ vec3 gCells(vec2 p) {
   }
   return vec3(sqrt(d1), sqrt(d2) - sqrt(d1), id);
 }`;
+
+const HEAD = /* glsl */ `
+uniform sampler2D groundMap;
+uniform vec4 groundAt;
+uniform vec4 groundCol[${MAX_GROUNDS}];
+uniform vec4 groundLook[${MAX_GROUNDS}];
+varying vec4 vOver;
+float gKind;
+float gRough = -1.0;
+float gBump = 0.0;
+// From the middle of one cell to the middle of the next: as terrain.ts shapes the bank between them.
+float gEase(float f) {
+  float t = clamp((f - 0.2) / 0.6, 0.0, 1.0);
+  return t + (t * t * (3.0 - 2.0 * t) - t) * 0.6;
+}
+${CELLS}`;
 
 const PAINT = /* glsl */ `
 gKind = vKind;

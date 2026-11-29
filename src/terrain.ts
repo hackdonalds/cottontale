@@ -7,6 +7,7 @@
 // bare earth, and a drop of two levels or more is a cliff of broken rock. Pure
 // geometry from the columns it is given.
 import * as THREE from 'three';
+import { LIQUID } from './liquid';
 
 /**
  * Blocks that are ground. `kind` is what the surface is made of (2 earth/stone, 3 growth). The rest is how it
@@ -32,8 +33,12 @@ export const GROUND_IDS = Object.keys(GROUND);
  */
 export interface GroundMap { x0: number; z0: number; w: number; h: number; data: Uint8Array }
 
-/** The topmost visible block of a column: `y` is the block's own level, so its surface is at `y + 1`. */
-export interface Column { y: number; id: string }
+/**
+ * The topmost visible block of a column: `y` is the block's own level, so its surface is at `y + 1`.
+ * Under a liquid, `under` is what it lies on: the level and kind of the first block below it that is
+ * not that liquid (level -1 and no kind: the bare table).
+ */
+export interface Column { y: number; id: string; under?: { y: number; id: string | null } }
 
 export interface Terrain {
   geometry: THREE.BufferGeometry;
@@ -45,6 +50,8 @@ export interface Terrain {
   /** For cells in a hollow: how far the highest point of the rim stands above the cell's own level. */
   hollow: Map<string, number>;
   map: GroundMap;
+  /** How high the ground stands at a point of cell (x, z), `iu` and `iv` twentieths in from its low corner. Null where the cell is not ground. */
+  height: (x: number, z: number, iu: number, iv: number) => number | null;
 }
 
 /**
@@ -60,10 +67,8 @@ const CLIFF = 2;
 const LIP = 0.3;
 const EARTH = new THREE.Color('#8b6a48'), ROCK = new THREE.Color('#857a6c'), CUT = new THREE.Color('#6f4f36');
 /** What shows where ground is cut through: earth under soil, stone under rock. */
-const CUT_ROCK = new THREE.Color('#4a4a52'), WET = new THREE.Color('#6b5a44');
+const CUT_ROCK = new THREE.Color('#4a4a52'), WET = new THREE.Color('#6b5a44'), CHAR = new THREE.Color('#2a2321');
 const STONY = new Set(['basalt', 'gravel']);
-/** How far below the top of its block the water lies (water blocks are drawn 0.82 high). */
-const WATERLINE = 0.24;
 /** A roll of the dice in [0, 1) that follows from the numbers alone: the same rock for everyone. */
 function dice(a: number, b: number, c: number): number {
   let h = Math.imul(a | 0, 0x27d4eb2d) ^ Math.imul(b | 0, 0x165667b1) ^ Math.imul(c | 0, 0x9e3779b1);
@@ -77,8 +82,11 @@ function ease(f: number): number {
   return t + (t * t * (3 - 2 * t) - t) * 0.6;
 }
 
-/** What the ground needs to know of a column. */
-interface Cell { h: number; y: number; id: string; ground: boolean; wet: boolean; color: THREE.Color | null; kind: number }
+/**
+ * What the ground needs to know of a column. Under a liquid the ground carries on as its bed: `id` is then
+ * the ground it lies on, `h` the top of that, and `wet` the liquid over it.
+ */
+interface Cell { h: number; y: number; id: string; ground: boolean; wet: string; color: THREE.Color | null; kind: number }
 /** The land at one point, as one of the cells around it sees it. */
 /** (`o`: the colour the lie of the land lays over the ground here, and how much of it shows.) */
 interface Spot { h: number; r: number; g: number; b: number; k: number; o: [r: number, g: number, b: number, a: number] }
@@ -96,8 +104,10 @@ export function buildTerrain(columns: Map<string, Column>, worn: (x: number, z: 
   const nk = (x: number, z: number) => (x + 2048) * 4096 + (z + 2048);
   const grid = new Map<number, Cell>(), wear = new Map<number, number>();
   for (const [key, c] of columns) {
-    const [x, z] = key.split(',').map(Number), g = GROUND[c.id], wet = c.id === 'water';
-    grid.set(nk(x, z), { h: wet ? c.y + 1 - WATERLINE : c.y + 1, y: c.y, id: c.id, ground: !!g, wet, color: g ? new THREE.Color(g.color) : null, kind: g?.kind ?? 2 });
+    const [x, z] = key.split(',').map(Number), pool = LIQUID[c.id] && c.under;
+    // A liquid lies on the ground under it, or (poured straight onto the table) on a bed of its own making. On a floor it has no bed of ground.
+    const id = pool ? (pool.id === null ? LIQUID[c.id].bed : pool.id) : c.id, g = GROUND[id], y = pool ? pool.y : c.y;
+    grid.set(nk(x, z), { h: y + 1, y, id, ground: !!g, wet: pool && g ? c.id : '', color: g ? new THREE.Color(g.color) : null, kind: g?.kind ?? 2 });
   }
   const wornAt = (x: number, z: number): number => {
     const k = nk(x, z);
@@ -109,8 +119,7 @@ export function buildTerrain(columns: Map<string, Column>, worn: (x: number, z: 
   /**
    * The land at a point of cell (x, z), `iu` and `iv` twentieths in from its low corner. Every
    * point lies between the middles of four cells (two, along an edge) and takes after each by
-   * how near it is. Built blocks and bare table neither lift nor lower the ground beside them;
-   * water draws the bank down to meet it, so the shore slopes in instead of standing as a kerb.
+   * how near it is. Built blocks and bare table neither lift nor lower the ground beside them.
    * Across a cliff the two sides do not meet: each only leans a little toward the other.
    */
   const out: Spot = { h: 0, r: 0, g: 0, b: 0, k: 0, o: [0, 0, 0, 0] };
@@ -118,32 +127,32 @@ export function buildTerrain(columns: Map<string, Column>, worn: (x: number, z: 
     const u = iu / FINE, v = iv / FINE;
     const x0 = u < 0.5 ? x - 1 : x, z0 = v < 0.5 ? z - 1 : z;
     const tx = ease(u < 0.5 ? u + 0.5 : u - 0.5), tz = ease(v < 0.5 ? v + 0.5 : v - 0.5);
-    let sum = 0, h = 0, n = 0, r = 0, g = 0, b = 0, k = 0, w = 0, lo = Infinity, hi = -Infinity, wet = 0, most = 0;
+    let sum = 0, h = 0, r = 0, g = 0, b = 0, k = 0, w = 0, lo = Infinity, hi = -Infinity, wet = 0, hot = 0, most = 0;
     for (let i = 0; i < 4; i++) {
       const wt = (i & 1 ? tx : 1 - tx) * (i & 2 ? tz : 1 - tz);
       if (wt <= 0) continue;
       const cx = x0 + (i & 1), cz = z0 + (i >> 1), c = cx === x && cz === z ? me : grid.get(nk(cx, cz));
-      if (!c || !(c.ground || c.wet)) continue;
+      if (!c || !c.ground) continue;
       sum += wt;
-      if (c.wet) { wet += wt; h += wt * c.h; lo = Math.min(lo, c.y); hi = Math.max(hi, c.y); continue; }
+      if (c.wet) { if (LIQUID[c.wet].glow) hot += wt; else wet += wt; }
       const d = c.h - me.h;
       h += wt * (Math.abs(d) >= CLIFF ? me.h + Math.sign(d) * LIP : c.h);
       lo = Math.min(lo, c.y);
       hi = Math.max(hi, c.y);
-      n += wt;
       most = Math.max(most, wt);
       r += wt * c.color!.r; g += wt * c.color!.g; b += wt * c.color!.b;
       k += wt * c.kind;
       w += wt * wornAt(cx, cz);
     }
     out.h = h / sum;
-    r /= n; g /= n; b /= n; k /= n; w /= n;
+    r /= sum; g /= sum; b /= sum; k /= sum; w /= sum;
     // How far out of the pad this is: 0 in it, 1 on the rim of the cell.
     const rim = Math.min(1, (1 - most / sum) * 2);
     // A drop of one level is a grassy bank with earth showing through; more than that is a rock face.
     const steep = Math.min(1, (hi - lo) / 2) * rim;
     const lay: [THREE.Color, number][] = [[steep > 0.5 ? ROCK : EARTH, steep > 0.5 ? steep * 0.85 : steep * 0.7], [EARTH, w * (0.45 + 0.15 * rim)]];
-    if (wet) lay.push([WET, Math.min(1, (wet / sum) * 1.5)]); // damp earth at the water's edge
+    if (wet) lay.push([WET, Math.min(0.8, (wet / sum) * 1.5)]); // damp earth at the water's edge, and under it
+    if (hot) lay.push([CHAR, Math.min(0.9, (hot / sum) * 1.7)]); // and burnt black beside what burns
     const c = tmp.setRGB(r, g, b), o = out.o;
     o[0] = o[1] = o[2] = 0;
     let keep = 1;
@@ -198,8 +207,8 @@ export function buildTerrain(columns: Map<string, Column>, worn: (x: number, z: 
   };
 
   for (const [key, top] of columns) {
-    if (!GROUND[top.id]) continue;
     const [x, z] = key.split(',').map(Number), me = grid.get(nk(x, z))!, h = me.h, cell: Terrain['cells'][number] = [x, top.y, z];
+    if (!me.ground) continue;
     if (level(me, x, z)) {
       const a = point(me, x, z, 0, 0).i, b = point(me, x, z, 0, FINE).i, c = point(me, x, z, FINE, FINE).i, d = point(me, x, z, FINE, 0).i;
       tri(a, b, c, cell, false);
@@ -227,12 +236,12 @@ export function buildTerrain(columns: Map<string, Column>, worn: (x: number, z: 
     // Where this cell stands above what is beside it without meeting it, close the gap. Against other
     // ground that is a cliff: broken rock in beds. Against something that is not ground (a floor,
     // water, the bare table) it is a cut face of earth, like the edge of a diorama.
-    const stony = STONY.has(top.id);
+    const stony = STONY.has(me.id);
     // Each edge, walked so that the lower side is on the left: [dx, dz, then the edge's two ends in twentieths].
     const edges: [number, number, number, number, number, number][] = [[-1, 0, 0, 0, 0, FINE], [0, 1, 0, FINE, FINE, FINE], [1, 0, FINE, FINE, FINE, 0], [0, -1, FINE, 0, 0, 0]];
     for (const [dx, dz, u0, v0, u1, v1] of edges) {
       const other = grid.get(nk(x + dx, z + dz)), cliff = !!other?.ground;
-      const floor = other ? other.y + 1 : 0;
+      const floor = other ? other.h : 0;
       const run: { x: number; z: number; a: number; b: number }[] = [];
       let drop = 0;
       for (let s = 0; s <= N; s++) {
@@ -290,12 +299,16 @@ export function buildTerrain(columns: Map<string, Column>, worn: (x: number, z: 
   }
   if (x0 > x1) x0 = x1 = z0 = z1 = 0;
   const mw = x1 - x0 + 1, mh = z1 - z0 + 1, data = new Uint8Array(mw * mh * 4).fill(255);
-  for (const [key, c] of columns) {
-    const n = GROUND_IDS.indexOf(c.id);
+  for (const key of columns.keys()) {
+    const [x, z] = key.split(',').map(Number), c = grid.get(nk(x, z))!, n = c.ground ? GROUND_IDS.indexOf(c.id) : -1;
     if (n < 0) continue;
-    const [x, z] = key.split(',').map(Number), i = ((z - z0) * mw + x - x0) * 4;
+    const i = ((z - z0) * mw + x - x0) * 4;
     data[i] = n;
-    data[i + 1] = c.y + 1;
+    data[i + 1] = c.h;
   }
-  return { geometry, cells, side, sloped, hollow, map: { x0, z0, w: mw, h: mh, data } };
+  const height: Terrain['height'] = (x, z, iu, iv) => {
+    const c = grid.get(nk(x, z));
+    return c?.ground ? spot(c, x, z, iu, iv).h : null;
+  };
+  return { geometry, cells, side, sloped, hollow, map: { x0, z0, w: mw, h: mh, data }, height };
 }

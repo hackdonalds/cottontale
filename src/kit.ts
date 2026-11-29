@@ -58,6 +58,8 @@ function detailTexture(): THREE.DataTexture {
 }
 
 let detail: THREE.DataTexture | undefined;
+/** The one pattern everything's surface is drawn from (wood in red, stone in green, leaf in blue): made when first asked for. */
+export function detailMap(): THREE.DataTexture { return (detail ??= detailTexture()); }
 
 /** The time of year, shared by every kit material: 0 summer, 1 spring, 2 autumn, 3 winter. */
 const SEASON = { value: 0 };
