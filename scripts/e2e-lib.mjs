@@ -7,6 +7,9 @@
 // E2E_SHOTS=<folder> keeps a picture of each state that asks for one.
 import { spawn } from 'node:child_process';
 import { createRequire } from 'node:module';
+import { mkdirSync, statSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join as joinPath } from 'node:path';
 
 const require = createRequire(import.meta.url);
 let pw, channel;
@@ -201,7 +204,8 @@ export function ballPart(seg, r = 1) {
 export const STATUE = { name: 'snow_man.glb', mimeType: 'model/gltf-binary', buffer: glb([{ ...ballPart(180, 0.5), rgb: [0.9, 0.9, 0.95], at: [0, 0.5, 0] }, { ...ballPart(90, 0.32), rgb: [0.9, 0.9, 0.95], at: [0, 1.2, 0] }, { ...boxPart(0.4, 0.3, 0.4), rgb: [0.8, 0.1, 0.1], at: [-0.2, 1.45, -0.2] }, { ...boxPart(0.3, 0.3, 0.3), rgb: [0.1, 0.2, 0.8], at: [0.6, 0, 0] }], [], (j) => { j.animations = [{ channels: [], samplers: [] }]; }) };
 export const crate = boxPart(1, 1, 1);
 export const CRATE = { name: 'crate.glb', mimeType: 'model/gltf-binary', buffer: glb([{ pos: [0, 0, 1, 1, 0, 1, 1, 1, 1, 0, 1, 1], idx: [0, 1, 2, 0, 2, 3], uv: [0, 1, 1, 1, 1, 0, 0, 0], image: 0 }, { ...crate, rgb: [0.6, 0.4, 0.2] }], [png(64, 64, (x, y) => ((x >> 3) + (y >> 3)) % 2 ? [220, 40, 40, 255] : [250, 220, 60, 255])]) };
-export const HUGE = { name: 'city.glb', mimeType: 'model/gltf-binary', buffer: Buffer.alloc(26 * 1024 * 1024) };
+/** Over the 50 MB a model may be: on disk, since a browser is handed files that large by path, not as bytes. */
+export const HUGE = (() => { const dir = joinPath(tmpdir(), 'cottontale-e2e'); mkdirSync(dir, { recursive: true }); const f = joinPath(dir, 'city.glb'); const n = 51 * 1024 * 1024; if ((() => { try { return statSync(f).size !== n; } catch { return true; } })()) writeFileSync(f, Buffer.alloc(n)); return f; })();
 export const DENSE = { name: 'scan.glb', mimeType: 'model/gltf-binary', buffer: glb([boxPart(1, 1, 1)], [], (j) => { j.accessors[1].count = 3_000_000; }) };
 
 /** The alpha of the picture being cut out, at its corner and in its middle. */

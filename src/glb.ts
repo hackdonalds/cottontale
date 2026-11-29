@@ -15,7 +15,7 @@ export class ModelError extends Error {}
 const bad = (why: string): never => { throw new ModelError(why); };
 
 /** What is taken in at all: checked before anything is unpacked. */
-export const INPUT_BYTES = 25 * 1024 * 1024, INPUT_TRIS = 300_000, IMAGE_SIDE = 8192;
+export const INPUT_BYTES = 50 * 1024 * 1024, INPUT_TRIS = 300_000, IMAGE_SIDE = 8192;
 const JSON_BYTES = 8 * 1024 * 1024, MAX_NODES = 20_000, MAX_VISITS = 50_000, MAX_COUNT = 4_000_000, MAX_IMAGES = 256;
 
 export { GLB_MIME, PIECE, SET, type ModelBudget } from './modelBudget';
@@ -31,7 +31,7 @@ const count = (n: number) => n.toLocaleString('en-US');
 
 /** Where the JSON chunk is, from a file's first 20 bytes. */
 export function glbHeader(b: Uint8Array, fileSize = b.length): { jsonAt: number; jsonLen: number; length: number } {
-  if (fileSize > INPUT_BYTES) bad(`That file is too large (${(fileSize / 1024 / 1024).toFixed(1)} MB; at most 25 MB).`);
+  if (fileSize > INPUT_BYTES) bad(`That file is too large (${(fileSize / 1024 / 1024).toFixed(1)} MB; at most 50 MB).`);
   const u32 = (i: number) => (b[i] | (b[i + 1] << 8) | (b[i + 2] << 16) | (b[i + 3] << 24)) >>> 0;
   if (b.length >= 1 && (b[0] === 0x7b || b[0] === 0xef)) bad('That is a .gltf, which keeps its data in other files. Export the model as a single .glb.');
   if (b.length < 20 || u32(0) !== 0x46546c67) bad('That is not a .glb model.');

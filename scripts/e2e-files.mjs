@@ -426,7 +426,7 @@ const gm = async (page, other) => {
   for (const page of [a, b]) await lookDown(page);
   await prepare(a, 'Import');
   await a.waitForSelector('#impModelFile', { state: 'attached' });
-  // Refused before anything is unpacked: a file over 25 MB, and one that says it has a million triangles.
+  // Refused before anything is unpacked: a file over 50 MB, and one that says it has a million triangles.
   await a.setInputFiles('#impModelFile', HUGE);
   await a.waitForSelector('.impDone li.bad');
   const tooBig = await a.evaluate(() => document.querySelector('.impDone li.bad span').textContent);
@@ -435,7 +435,7 @@ const gm = async (page, other) => {
   const tooDense = await a.evaluate(() => document.querySelector('#impFail').textContent);
   await a.click('#mdBack');
   await a.waitForFunction(() => document.querySelectorAll('.impDone li.bad').length === 2 && !!document.querySelector('#impModel'));
-  assert(/too large \(26 MB; a model may be at most 25 MB\)/.test(tooBig) && /more than 300,000 triangles/.test(tooDense) && await a.evaluate(() => [...window.__ct.store.keys('pk:')].length === 0), `a model over the caps is refused with the reason, before it is unpacked (“${tooBig}” / “${tooDense}”)`);
+  assert(/too large \(51 MB; a model may be at most 50 MB\)/.test(tooBig) && /more than 300,000 triangles/.test(tooDense) && await a.evaluate(() => [...window.__ct.store.keys('pk:')].length === 0), `a model over the caps is refused with the reason, before it is unpacked (“${tooBig}” / “${tooDense}”)`);
   /** Take one model through Prep → Import as the GM would. */
   const bring = async (file, name, as, tweak = async () => {}) => {
     await a.setInputFiles('#impModelFile', file);
