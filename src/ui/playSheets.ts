@@ -7,7 +7,7 @@ import { MINIS, PLAYER_COLORS } from '../catalog';
 import { moveInOrder } from '../rules';
 import { SHOTS } from '../shots';
 import { SOUNDSCAPES } from '../sound';
-import { atmo, setAtmo, SUN_I, SUN_UP, type SunSet } from '../theme';
+import { atmo, REACH, setAtmo, SUN_I, SUN_UP, type SunSet } from '../theme';
 import { TABLE } from '../panorama';
 import { panoStrip } from './skyPage';
 import { btn, esc, h, ico } from './dom';
@@ -288,6 +288,34 @@ export function sunSheet({ s, notice }: Ctx): DrawerOpts {
   };
 }
 
+/**
+ * How far off the world round the table is: one dial, Near to Far, for everyone on this board.
+ * Like the Sun, half height and it stays up, so the table can be watched while it moves.
+ */
+export function reachSheet({ s, notice }: Ctx): DrawerOpts {
+  let wait: ReturnType<typeof setTimeout> | null = null, next: number | null = null;
+  const flush = () => { if (wait) clearTimeout(wait); wait = null; s.setReach(next); };
+  const put = (v: number) => { next = v; if (!wait) wait = setTimeout(flush, 250); };
+  return {
+    title: 'World distance', height: 'half', stay: true,
+    closed: () => { if (wait) flush(); },
+    render(body) {
+      const v = s.reach(), fmt = (n: number) => `${(n / 100).toFixed(n % 10 ? 2 : 1)}×`;
+      const input = h('input', { type: 'range', min: REACH[0], max: REACH[1], step: 5, value: v, 'aria-label': 'World distance' }), out = h('output', { text: fmt(v) });
+      const reset = btn('As the photo has it', () => { next = null; flush(); input.value = '100'; out.textContent = fmt(100); paint(100); notice.say('The world is back where the photo has it.'); }, { icon: 'sun', title: 'Put the world back at the distance its panorama has' });
+      const paint = (n: number) => { reset.classList.toggle('on', n === 100); reset.setAttribute('aria-pressed', String(n === 100)); };
+      input.oninput = () => { out.textContent = fmt(+input.value); put(+input.value); paint(+input.value); };
+      input.onchange = () => { put(+input.value); flush(); };
+      body.append(
+        h('label', { class: 'slider sunDial' }, h('span', { text: 'Distance' }), input, out),
+        h('div', { class: 'chips' }, reset),
+        h('p', { class: 'hint', text: 'Near: the photo\'s land crowds round the table and looms large. Far: it spreads out and the table is small in a wide land. Everyone on this board sees it.' }),
+      );
+      paint(v);
+    },
+  };
+}
+
 export function sceneSection(ctx: Ctx, make?: () => void): Node[] {
   const { s } = ctx;
   const SKY: [Sky, string][] = [['day', 'Day'], ['dusk', 'Dusk'], ['night', 'Night']];
@@ -304,6 +332,10 @@ export function sceneSection(ctx: Ctx, make?: () => void): Node[] {
     // A panorama brings its own light; the bare table's is one of three skies.
     world === TABLE && h('p', { class: 'hint', text: 'Sky' }),
     world === TABLE && h('div', { class: 'chips' }, ...SKY.map(([id, label]) => btn(label, () => setAtmo(s.store, 'sky', id), { on: id === sky, cls: 'chip' }))),
-    h('div', { class: 'chips' }, btn(s.sun() ? 'Sun: moved' : 'Sun', () => ctx.drawer.open('sun', sunSheet(ctx)), { icon: 'sun', on: !!s.sun(), title: 'Move the sun: where shadows fall, and how bright it is' })),
+    h('div', { class: 'chips' },
+      btn(s.sun() ? 'Sun: moved' : 'Sun', () => ctx.drawer.open('sun', sunSheet(ctx)), { icon: 'sun', on: !!s.sun(), title: 'Move the sun: where shadows fall, and how bright it is' }),
+      // (The bare table has no world to bring nearer.)
+      world !== TABLE && btn(s.reach() === 100 ? 'World distance' : `World distance: ${(s.reach() / 100).toFixed(s.reach() % 10 ? 2 : 1)}×`, () => ctx.drawer.open('reach', reachSheet(ctx)), { icon: 'map', on: s.reach() !== 100, title: 'Bring the world round the table nearer, or push it away' }),
+    ),
   ].filter((n): n is HTMLElement => !!n);
 }

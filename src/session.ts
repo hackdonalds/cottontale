@@ -19,7 +19,7 @@ import { SOUNDSCAPES, Sound, addSounds, loadSounds } from './sound';
 import { TableSounds, isTableSoundId } from './sounds';
 import { Store, type Row } from './store';
 import { LAND_NS, registerLands, type Lands } from './lands';
-import { activeTheme, atmo, loadThemes, moodEdits, parseSun, setAtmo, themeLook, type GameTheme, type Known, type SunSet } from './theme';
+import { activeTheme, atmo, loadThemes, moodEdits, parseReach, parseSun, setAtmo, themeLook, type GameTheme, type Known, type SunSet } from './theme';
 import * as packs from './packs';
 import './model'; // the piece kind for the GM's own 3D models (the rest of it loads when one is drawn or imported)
 import { buzz, rollBuzz, ticker } from './haptics';
@@ -753,13 +753,22 @@ export async function startSession({ canvas, name, code, relays, color: myColor,
   let worldPreview: { p: Panorama | null; url: string | null; tile: string | null } | null = null;
   function showWorld(): void {
     if (worldPreview) { board.setWorld(worldPreview.p, worldPreview.url, worldPreview.tile); return; }
-    const p = skies.get(worldNow());
-    board.setWorld(p, p && skies.url(p, board.tier === 'fast' || board.weak), p && skies.tile(p));
+    const p = skies.get(worldNow()), k = reach() / 100;
+    // How far off the GM wants it: the photo is pressed onto the ground from higher up (or lower down), its ground tile scaled to match.
+    const near = p && k !== 1 ? { ...p, height: Math.min(80, Math.max(2, Math.round(p.height * k * 10) / 10)), tileSize: Math.round(p.tileSize * k * 100) / 100 } : p;
+    board.setWorld(near, p && skies.url(p, board.tier === 'fast' || board.weak), p && skies.tile(p));
   }
   /** Stand this board in a panorama (or `table`). */
   function setWorld(id: string): void {
     if (!full() || (id !== TABLE && !skies.known(id))) return;
     setAtmo(store, 'world', id);
+  }
+  /** How far off this board's world is, in % of its panorama's own (theme.ts, `parseReach`). */
+  const reach = (): number => parseReach(atmo(store, 'reach', null));
+  /** Bring it nearer or push it away for everyone; 100 (or null) is where the panorama has it. */
+  function setReach(v: number | null): void {
+    if (!full()) return;
+    setAtmo(store, 'reach', v === null || parseReach(v) === 100 ? null : parseReach(v));
   }
   /** Move this board's sun for everyone (theme.ts, `SunSet`); null gives it back to the sky. */
   function setSun(v: SunSet | null): void {
@@ -1139,7 +1148,7 @@ export async function startSession({ canvas, name, code, relays, color: myColor,
     // boards
     here: () => here, boardList, boardName, activeBoard, newBoard, renameBoard, lookAtBoard, bringEveryone, deleteBoard,
     // atmosphere and themes
-    known, gameTheme, themesOffered, pickTheme, skies, worldNow, setWorld, previewWorld, setSun, sun: () => parseSun(atmo(store, 'sun', null)), sunNow: () => board.sunNow(), setSound, local, setLocal, setTier,
+    known, gameTheme, themesOffered, pickTheme, skies, worldNow, setWorld, previewWorld, reach, setReach, setSun, sun: () => parseSun(atmo(store, 'sun', null)), sunNow: () => board.sunNow(), setSound, local, setLocal, setTier,
     // scenes and the whole table
     gen: { get opts() { return genOpts; }, set opts(o: GenOpts) { genOpts = o; later(); }, get recent() { return genRecent; }, presets, presetOf, presetFor, scene: sceneRec, build: buildScene, reroll, refurnish, lockRoom, newSeed },
     starterScene, emptyBoard, clearBoard, exportTable, importTable, slabCode, loadSlab,

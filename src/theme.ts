@@ -146,7 +146,7 @@ export function themeLook(t: GameTheme | null, sky: string): { light?: Light; fo
 // pieces), so the crypt and the meadow above it can each have their own. A board that has
 // never been given one shows the table's (`set:<name>`): what older tables wrote, and the default.
 
-export const ATMO = ['theme', 'sky', 'season', 'glow', 'amb', 'world', 'sun'] as const;
+export const ATMO = ['theme', 'sky', 'season', 'glow', 'amb', 'world', 'sun', 'reach'] as const;
 export type AtmoKey = typeof ATMO[number];
 /** As much of the Store as the atmosphere needs. */
 interface Table { get<T = unknown>(key: string): T | null; set(key: string, value: unknown): void }
@@ -175,6 +175,15 @@ export function parseSun(raw: unknown): SunSet | null {
   const out: SunSet = { ...(round !== undefined && up !== undefined && { r: ((round % 360) + 360) % 360, u: up }), ...(i !== undefined && { i }) };
   return Object.keys(out).length ? out : null;
 }
+
+// ---- how far off the world round the table is ----------------------------------------
+// The GM can bring the panorama's land nearer or push it away (`at:reach`, a whole percent of
+// the panorama's own). It scales the height the photo is pressed onto the ground from (and its
+// ground tile with it): low and the photo's land crowds round the table, high and it spreads out.
+
+export const REACH: [number, number] = [50, 300];
+/** Read an `at:reach` somebody wrote: a whole percent, 100 when there is none. */
+export const parseReach = (raw: unknown): number => whole(raw, ...REACH) ?? 100;
 
 /** The themes on offer: `<dir>/index.json` lists them, one file each. A missing or broken one is skipped. */
 export async function loadThemes(dir: string, known: Known, get: (url: string) => Promise<unknown> = async (url) => (await fetch(url)).json()): Promise<GameTheme[]> {

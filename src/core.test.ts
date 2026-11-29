@@ -865,7 +865,7 @@ describe('terrain', () => {
 });
 
 describe('themes', async () => {
-  const { MAX_PIECES, activeTheme, atmo, loadThemes, moodEdits, parseSun, parseTheme, setAtmo, themeLook } = await import('./theme');
+  const { MAX_PIECES, activeTheme, atmo, loadThemes, moodEdits, parseReach, parseSun, parseTheme, setAtmo, themeLook } = await import('./theme');
   const known = { ...has, amb: (id: string) => id in SOUNDSCAPES, gen: (id: string) => id in THEMES };
 
   it('every theme file that ships names only pieces, sounds and generators that exist', async () => {
@@ -973,6 +973,11 @@ describe('themes', async () => {
     expect(activeTheme(raw, known)!.pieces).toEqual({ blocks: ['stone'], props: ['tree', 'ada:lamp'], minis: [] });
     expect(activeTheme(parseTheme(raw, known), known)!.pieces.props).toEqual(['tree', 'ada:lamp']); // what the table carries is the whole list
     unregisterPack('ada');
+  });
+
+  it('reads how far off the GM put the world, as a whole percent', () => {
+    expect([parseReach(null), parseReach('far'), parseReach(Infinity)]).toEqual([100, 100, 100]);
+    expect([parseReach(10), parseReach(999), parseReach(147.6)]).toEqual([50, 300, 148]);
   });
 
   it('reads the sun a GM moved, and lets the sky have what is left out', () => {
