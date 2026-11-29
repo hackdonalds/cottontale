@@ -78,6 +78,8 @@ export function mountDock(root: HTMLElement, ctx: Ctx, log: Log, prep: () => Pre
   let landWas = 'raise';
   const land = (brush: string) => () => { drawer.close(); landWas = brush; s.arm(brush); };
   const selected = () => (board.selected ? [board.selected] : []);
+  /** The library of pieces. Its Import goes straight to that page of Prep; Back from there is the library again, and a piece placed from there is in hand. */
+  const library = (): ReturnType<typeof piecesSheet> => piecesSheet(ctx, () => { drawer.close(); prep()?.open('import', () => { if (s.full() && s.mode() === 'build') drawer.open('pieces', library()); }); });
   const acts: Record<string, () => void> = {
     build: () => { drawer.close(); s.setMode('build'); },
     play: () => { drawer.close(); s.setMode('play'); },
@@ -95,8 +97,8 @@ export function mountDock(root: HTMLElement, ctx: Ctx, log: Log, prep: () => Pre
     conditions: () => s.openSheet(board.selected),
     sheet: () => s.openSheet(board.selected ?? undefined),
     // the tools of Build
-    place: () => { if (board.areaPick) s.selectArea(false); const last = lastPiece(); if (last && drawer.id !== 'pieces') armKey(s, last); drawer.toggle('pieces', piecesSheet(ctx)); }, // the last piece is in hand at once; the library is there to change it
-    hand: () => drawer.toggle('pieces', piecesSheet(ctx)),
+    place: () => { if (board.areaPick) s.selectArea(false); const last = lastPiece(); if (last && drawer.id !== 'pieces') armKey(s, last); drawer.toggle('pieces', library()); }, // the last piece is in hand at once; the library is there to change it
+    hand: () => drawer.toggle('pieces', library()),
     land: () => { if (board.areaPick) s.selectArea(false); land(landWas)(); },
     raise: land('raise'), lower: land('lower'), level: land('level'),
     // Paint lays the ground it last laid; tapped again, it asks which.

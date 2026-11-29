@@ -58,8 +58,11 @@ export interface PrepPage {
 }
 
 export interface Prep {
-  /** Open Prep at its list, or straight at a page. */
-  open(id?: string): void;
+  /**
+   * Open Prep at its list, or straight at a page. With `from`, the page was reached from somewhere on the table
+   * (the library's Import): Back leaves Prep at once, without its list, and `from` puts that place back.
+   */
+  open(id?: string, from?: () => void): void;
   close(): void;
   readonly isOpen: boolean;
   /** The table changed: let the page showing catch up (and leave Prep if this device lost its powers). */
@@ -94,8 +97,9 @@ export function initPrep(app: PrepApp): Prep {
   /** The page showing: null when Prep is closed, '' for the list. */
   let cur: string | null = null;
   let from: HTMLElement | null = null; // where focus was when Prep opened
+  let came: (() => void) | null = null; // what Back out of Prep returns to, for a page opened from the table
   const scrolls = new Map<string, number>();
-  const ctx: PrepCtx = { app, open, back: () => history.back(), close };
+  const ctx: PrepCtx = { app, open: (id) => open(id), back: () => history.back(), close };
 
   function list(el: HTMLElement): void {
     const all = prepPages().filter((p) => p.listed !== false);
@@ -148,9 +152,10 @@ export function initPrep(app: PrepApp): Prep {
     from = null;
   }
 
-  function open(id: string = ROOT): void {
+  function open(id: string = ROOT, back?: () => void): void {
     if (!app.full()) return;
     const d = state()?.d ?? 0;
+    if (cur === null && back && id !== ROOT && pages.has(id)) { came = back; history.pushState({ prep: id, d: d + 1 } satisfies State, ''); show(id, true); return; }
     // Always through the list, so Back from a page opened directly still lands on it.
     if (cur === null) { history.pushState({ prep: ROOT, d: d + 1 } satisfies State, ''); show(ROOT, true); }
     if (id !== ROOT && id !== cur && pages.has(id)) { history.pushState({ prep: id, d: (state()?.d ?? 0) + 1 } satisfies State, ''); show(id, true); }
@@ -159,6 +164,7 @@ export function initPrep(app: PrepApp): Prep {
   function close(): void {
     if (cur === null) return;
     const d = state()?.d ?? 0;
+    came = null; // closed for the table's sake (a piece to place), not walked back out of
     hide();
     if (d > 0) history.go(-d);
   }
@@ -167,7 +173,7 @@ export function initPrep(app: PrepApp): Prep {
   addEventListener('popstate', () => {
     const s = state();
     if (s && app.full()) show(s.prep, false);
-    else hide();
+    else { const back = cur !== null && app.full() ? came : null; came = null; hide(); back?.(); }
   });
   back.onclick = () => history.back();
   addEventListener('keydown', (e) => {

@@ -77,8 +77,8 @@ export function catOf(shelves: readonly Shelf[], key: string): RailCat | null {
 /** Every piece of one kind, each once, in shelf order. */
 export const catKeys = (shelves: readonly Shelf[], cat: RailCat): string[] => [...new Set(shelves.filter((x) => x.cat === cat).flatMap((x) => x.keys))];
 
-/** The library: every piece this table has, by shelf, with one search across all of it. */
-export function piecesSheet({ s, drawer }: Ctx): DrawerOpts {
+/** The library: every piece this table has, by shelf, with one search across all of it. `bring` is the way to Import, for whoever may. */
+export function piecesSheet({ s, drawer }: Ctx, bring?: () => void): DrawerOpts {
   let q = '', cat: Cat = 'all', pinning = false;
   const shelves = () => libraryShelves(s);
   return {
@@ -117,7 +117,9 @@ export function piecesSheet({ s, drawer }: Ctx): DrawerOpts {
         chips.replaceChildren(...(['all', 'ground', 'walls', 'things', 'figures'] as Cat[]).map((c) => btn({ all: 'All', ground: 'Ground', walls: 'Walls', things: 'Things', figures: 'Figures' }[c], () => { cat = c; q = ''; search.value = ''; fill(); }, { on: !q.trim() && cat === c, cls: 'chip' })));
       };
       const search = h('input', { type: 'search', maxlength: 40, placeholder: 'Search every piece', 'aria-label': 'Search every piece', autocomplete: 'off', autocapitalize: 'off', spellcheck: 'false', enterkeyhint: 'search', value: q, oninput: () => { q = search.value; fill(); }, onkeydown: (e) => { if ((e as KeyboardEvent).key === 'Enter') search.blur(); } });
-      body.append(h('div', { class: 'line' }, search, star), chips, grid);
+      // Whoever may bring pieces of their own does it from here: Import, and back with the new piece in hand.
+      const add = bring && s.full() && btn('Import', bring, { icon: 'open', cls: 'bring', title: 'Import a 3D model, a photo or a picture as a piece' });
+      body.append(h('div', { class: 'line' }, search, star, add), chips, grid);
       fill();
     },
   };

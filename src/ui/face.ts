@@ -1,10 +1,12 @@
 // The picture of a piece, by its key (`b_grass`, `p_barrel`, `m_knight`): its thumbnail from
-// the sheet of pictures, the picture a pack brought, or failing both a cube of its colour or its emoji.
+// the sheet of pictures, the picture a pack brought, for a ground or a liquid a slab of it drawn from
+// its own numbers (landface.ts), or failing all of those a cube of its colour or its emoji.
 
 import { BLOCKS, MINIS, PROPS } from '../catalog';
 import { LOOSE } from '../loose';
 import * as packs from '../packs';
 import THUMBS from '../thumbs.json';
+import { landThumb } from './landface';
 
 /** The CSS that shows a piece's picture, or null if it has none. */
 export function thumb(key: string): string | null {
@@ -27,7 +29,7 @@ export const nameOf = (key: string): string | null => ({ b: BLOCKS, p: PROPS, m:
 export function face(key: string): string {
   const id = key.slice(2), made = key[0] === 't' ? MAKES[id] : undefined;
   if (made) { const t = made.thumb && thumb(made.thumb); return t ? `<i style="${t}"></i>` : `<i>${made.icon}</i>`; }
-  const at = thumb(key);
+  const at = thumb(key) ?? (key[0] === 'b' ? landThumb(id) : null);
   if (at) return `<i style="${at}"></i>`;
   const flat = key[0] === 'b' ? BLOCKS[id]?.color : undefined;
   if (flat) return `<i><svg class="cube" viewBox="0 0 24 24"><path fill="${flat}" d="M12 3 20.500 7.500 12 12 3.500 7.500z"/><path fill="${flat}" style="filter:brightness(.78)" d="M3.500 7.500 12 12v9.500L3.500 17z"/><path fill="${flat}" style="filter:brightness(.6)" d="M20.500 7.500 12 12v9.500l8.500-4.500z"/></svg></i>`;

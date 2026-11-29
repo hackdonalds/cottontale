@@ -19,6 +19,8 @@
 
 /* Pinning in the library: the star beside the search turns taps into pins. */
 .drawer .line > .pin { flex: none; width: var(--tap); padding: 0; }
+/* Import, beside it: the way to bring a piece of one's own without leaving for the Menu. */
+.drawer .line > .bring { flex: none; min-height: var(--tap); padding: 0 12px; gap: 6px; }
 .drawer .line > .pin.on { color: var(--acc); }
 .drawer .line > .pin.on svg { fill: currentColor; }
 .drawer .tiles.pinning .tile:not(.fav) i::after { content: '☆'; position: absolute; top: 2px; right: 4px; font-size: 14px; line-height: 1; color: #f3ebe0; opacity: .8; text-shadow: 0 1px 2px #000; }

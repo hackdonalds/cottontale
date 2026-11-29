@@ -246,6 +246,17 @@ for (const [label, viewport] of [['portrait', { width: 360, height: 640 }], ['la
   assert(b.up && b.keys.length === 3 && b.keys.slice(0, 2).join() === 'p_barrel,p_crate' && b.on === third && b.favs === 2, `back with a new piece in hand: pins first, then what was used, each once (${b.keys})`);
   await fits('hotbar, pins and recents');
   await slot('hand');
+  // Lands are pictures of themselves, not cubes of a colour; and Import is one tap from the library, Back one tap from it again.
+  const lands = await p.evaluate(() => ['b_grass', 'b_gravel', 'b_water', 'b_lava'].map((k) => getComputedStyle(document.querySelector(`.drawer .tile[data-key="${k}"] i`)).backgroundImage.startsWith('url("blob:')));
+  assert(lands.every(Boolean), `a ground or a liquid in the library shows a picture of itself (${lands})`);
+  const bring = await p.evaluate(() => { const r = document.querySelector('.drawer .bring').getBoundingClientRect(); return r.width >= 43.5 && r.height >= 43.5; });
+  assert(bring, 'the library has Import, large enough for a thumb');
+  await p.tap('.drawer .bring');
+  await settle();
+  assert(await p.evaluate(() => !document.getElementById('prepPages').hidden && document.getElementById('prepBody').dataset.page === 'import' && !!document.querySelector('#impModel')), 'Import in the library opens the Import page');
+  await p.tap('#prepPageBack');
+  await settle(400);
+  assert(await p.evaluate(() => document.getElementById('prepPages').hidden) && await drawerId() === 'pieces', 'Back from it is the library again, not the list of Prep');
   await closeDrawer();
   assert((await bar()).up, 'the library opened and closed again: the hotbar is back');
   // A mini in hand is marked like any piece.
