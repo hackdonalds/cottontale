@@ -1832,8 +1832,11 @@ export class Board {
     this.pings.push({ mesh, t: 0 });
   }
 
-  /** Draw (or with null, remove) a player's ruler. Everyone at the table sees everyone's. */
-  showRuler(owner: string, r: Ruler | null, color: string): void {
+  /**
+   * Draw (or with null, remove) a player's ruler. Everyone at the table sees everyone's.
+   * `along`: the distance is written small on the line itself, turned the way the line runs (a carried piece's).
+   */
+  showRuler(owner: string, r: Ruler | null, color: string, along = false): void {
     const old = this.rulers.get(owner);
     if (old) {
       this.scene.remove(old);
@@ -1880,10 +1883,18 @@ export class Board {
       c.fillStyle = '#fff';
       c.font = '700 32px system-ui, sans-serif';
       c.fillText(text, 128, 34, 236);
-    }, 256, 64, 1.9);
+    }, 256, 64, along ? 0.95 : 1.9);
     (label.material as THREE.SpriteMaterial).depthTest = false;
     label.renderOrder = 16;
-    label.position.copy(b).add(new THREE.Vector3(0, 1.1, 0));
+    if (along) {
+      // Halfway, just over the bar, and turned as the line lies on the screen (never upside down).
+      label.position.copy(a).add(b).multiplyScalar(0.5).add(new THREE.Vector3(0, 0.38, 0));
+      const pa = a.clone().project(this.camera), pb = b.clone().project(this.camera);
+      let turn = Math.atan2(pb.y - pa.y, (pb.x - pa.x) * this.camera.aspect);
+      if (turn > Math.PI / 2) turn -= Math.PI;
+      else if (turn < -Math.PI / 2) turn += Math.PI;
+      (label.material as THREE.SpriteMaterial).rotation = turn;
+    } else label.position.copy(b).add(new THREE.Vector3(0, 1.1, 0));
     g.add(label);
     this.rulers.set(owner, g);
     this.scene.add(g);
@@ -2835,7 +2846,7 @@ export class Board {
       if (this.lastDrag !== pos.join()) {
         this.lastDrag = pos.join();
         const far = pos[0] !== m.val.x || pos[2] !== m.val.z;
-        this.showRuler('drag', far ? { a: [m.val.x + 0.5, m.val.y, m.val.z + 0.5], b: [pos[0] + 0.5, pos[1], pos[2] + 0.5], m: 'line' } : null, m.val.c);
+        this.showRuler('drag', far ? { a: [m.val.x + 0.5, m.val.y, m.val.z + 0.5], b: [pos[0] + 0.5, pos[1], pos[2] + 0.5], m: 'line' } : null, m.val.c, true);
       }
       if (performance.now() - this.lastLive > 180) {
         this.lastLive = performance.now();
