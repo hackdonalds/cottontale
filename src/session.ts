@@ -19,7 +19,7 @@ import { SOUNDSCAPES, Sound, addSounds, loadSounds } from './sound';
 import { TableSounds, isTableSoundId } from './sounds';
 import { Store, type Row } from './store';
 import { LAND_NS, registerLands, type Lands } from './lands';
-import { activeTheme, atmo, loadThemes, moodEdits, setAtmo, themeLook, type GameTheme, type Known } from './theme';
+import { activeTheme, atmo, loadThemes, moodEdits, parseSun, setAtmo, themeLook, type GameTheme, type Known, type SunSet } from './theme';
 import * as packs from './packs';
 import './model'; // the piece kind for the GM's own 3D models (the rest of it loads when one is drawn or imported)
 import { buzz, rollBuzz, ticker } from './haptics';
@@ -761,6 +761,11 @@ export async function startSession({ canvas, name, code, relays, color: myColor,
     if (!full() || (id !== TABLE && !skies.known(id))) return;
     setAtmo(store, 'world', id);
   }
+  /** Move this board's sun for everyone (theme.ts, `SunSet`); null gives it back to the sky. */
+  function setSun(v: SunSet | null): void {
+    if (!full()) return;
+    setAtmo(store, 'sun', v && parseSun(v));
+  }
   /** Show a panorama on this device only, until called with nothing. */
   function previewWorld(p?: Panorama | null, url: string | null = null, tile: string | null = null): void {
     worldPreview = p === undefined ? null : { p, url, tile };
@@ -836,6 +841,7 @@ export async function startSession({ canvas, name, code, relays, color: myColor,
     showWorld();
     const sky = atmo<Sky>(store, 'sky', 'day'), look = themeLook(gameTheme(), sky);
     board.setSky(sky, look.light, look.fog);
+    board.setSun(parseSun(atmo(store, 'sun', null)));
     board.setGrade(look.grade);
     board.setDice(look.dice);
     board.setSeason(atmo<Season>(store, 'season', 'summer'));
@@ -1133,7 +1139,7 @@ export async function startSession({ canvas, name, code, relays, color: myColor,
     // boards
     here: () => here, boardList, boardName, activeBoard, newBoard, renameBoard, lookAtBoard, bringEveryone, deleteBoard,
     // atmosphere and themes
-    known, gameTheme, themesOffered, pickTheme, skies, worldNow, setWorld, previewWorld, setSound, local, setLocal, setTier,
+    known, gameTheme, themesOffered, pickTheme, skies, worldNow, setWorld, previewWorld, setSun, sun: () => parseSun(atmo(store, 'sun', null)), sunNow: () => board.sunNow(), setSound, local, setLocal, setTier,
     // scenes and the whole table
     gen: { get opts() { return genOpts; }, set opts(o: GenOpts) { genOpts = o; later(); }, get recent() { return genRecent; }, presets, presetOf, presetFor, scene: sceneRec, build: buildScene, reroll, refurnish, lockRoom, newSeed },
     starterScene, emptyBoard, clearBoard, exportTable, importTable, slabCode, loadSlab,

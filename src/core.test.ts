@@ -865,7 +865,7 @@ describe('terrain', () => {
 });
 
 describe('themes', async () => {
-  const { MAX_PIECES, activeTheme, atmo, loadThemes, moodEdits, parseTheme, setAtmo, themeLook } = await import('./theme');
+  const { MAX_PIECES, activeTheme, atmo, loadThemes, moodEdits, parseSun, parseTheme, setAtmo, themeLook } = await import('./theme');
   const known = { ...has, amb: (id: string) => id in SOUNDSCAPES, gen: (id: string) => id in THEMES };
 
   it('every theme file that ships names only pieces, sounds and generators that exist', async () => {
@@ -973,6 +973,25 @@ describe('themes', async () => {
     expect(activeTheme(raw, known)!.pieces).toEqual({ blocks: ['stone'], props: ['tree', 'ada:lamp'], minis: [] });
     expect(activeTheme(parseTheme(raw, known), known)!.pieces.props).toEqual(['tree', 'ada:lamp']); // what the table carries is the whole list
     unregisterPack('ada');
+  });
+
+  it('reads the sun a GM moved, and lets the sky have what is left out', () => {
+    expect(parseSun(null)).toBeNull();
+    expect(parseSun({})).toBeNull();
+    expect(parseSun({ r: 'east', u: 40 })).toBeNull();
+    expect(parseSun({ r: 90 })).toBeNull(); // a direction is round and height together
+    expect(parseSun({ r: -30.4, u: 99, i: 350 })).toEqual({ r: 330, u: 85, i: 200 });
+    expect(parseSun({ r: 400, u: 2 })).toEqual({ r: 40, u: 10 });
+    expect(parseSun({ i: 55.6 })).toEqual({ i: 56 });
+    const s = new Store('gm');
+    setAtmo(s, 'sun', { r: 10, u: 30 });
+    s.set('bd:crypt', { n: 'Crypt' });
+    s.setBoard('crypt');
+    expect(parseSun(atmo(s, 'sun', null))).toBeNull(); // each board has its own sun
+    s.setBoard('');
+    expect(parseSun(atmo(s, 'sun', null))).toEqual({ r: 10, u: 30 });
+    setAtmo(s, 'sun', null);
+    expect(parseSun(atmo(s, 'sun', null))).toBeNull();
   });
 
   it('gives every board its own atmosphere, over the table\'s as the default', () => {

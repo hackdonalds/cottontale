@@ -146,7 +146,7 @@ export function themeLook(t: GameTheme | null, sky: string): { light?: Light; fo
 // pieces), so the crypt and the meadow above it can each have their own. A board that has
 // never been given one shows the table's (`set:<name>`): what older tables wrote, and the default.
 
-export const ATMO = ['theme', 'sky', 'season', 'glow', 'amb', 'world'] as const;
+export const ATMO = ['theme', 'sky', 'season', 'glow', 'amb', 'world', 'sun'] as const;
 export type AtmoKey = typeof ATMO[number];
 /** As much of the Store as the atmosphere needs. */
 interface Table { get<T = unknown>(key: string): T | null; set(key: string, value: unknown): void }
@@ -155,6 +155,26 @@ interface Table { get<T = unknown>(key: string): T | null; set(key: string, valu
 export const atmo = <T>(store: Table, name: AtmoKey, fallback: T): T => store.get<T>(`at:${name}`) ?? store.get<T>(`set:${name}`) ?? fallback;
 /** Set it for the current board. Letting go of a theme writes '' rather than nothing, so the table's does not show through. */
 export function setAtmo(store: Table, name: AtmoKey, value: unknown): void { store.set(`at:${name}`, value ?? (name === 'theme' ? '' : null)); }
+
+// ---- the sun -------------------------------------------------------------------------
+// The GM can move the sun during play (`at:sun`): where it stands round the table, how high, and
+// how strong. What is left out follows the sky (the panorama's sun, or the lamp over the table's
+// shoulder; the sky's strength). Whole numbers, so two devices agree on the picture.
+
+/** `r` degrees round the table (0 = +x, 90 = +z), `u` degrees up from the horizon, `i` strength in % of the sky's. */
+export interface SunSet { r?: number; u?: number; i?: number }
+export const SUN_UP: [number, number] = [10, 85];
+export const SUN_I: [number, number] = [0, 200];
+const whole = (v: unknown, min: number, max: number): number | undefined => (typeof v === 'number' && Number.isFinite(v) ? Math.min(max, Math.max(min, Math.round(v))) : undefined);
+/** Read an `at:sun` somebody wrote. Null if nothing in it is a sun setting (then the sky decides). */
+export function parseSun(raw: unknown): SunSet | null {
+  const r = obj(raw);
+  if (!r) return null;
+  const round = whole(r.r, -720, 720), up = whole(r.u, ...SUN_UP), i = whole(r.i, ...SUN_I);
+  // Direction is one thing: round and height come together or not at all.
+  const out: SunSet = { ...(round !== undefined && up !== undefined && { r: ((round % 360) + 360) % 360, u: up }), ...(i !== undefined && { i }) };
+  return Object.keys(out).length ? out : null;
+}
 
 /** The themes on offer: `<dir>/index.json` lists them, one file each. A missing or broken one is skipped. */
 export async function loadThemes(dir: string, known: Known, get: (url: string) => Promise<unknown> = async (url) => (await fetch(url)).json()): Promise<GameTheme[]> {

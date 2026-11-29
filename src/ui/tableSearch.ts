@@ -16,6 +16,7 @@ import { esc, h, ico } from './dom';
 import { face, nameOf } from './face';
 import { fold } from './library';
 import { openPhoto } from './photo';
+import { sunSheet } from './playSheets';
 import { prepPages, type Prep } from './prep';
 
 /** A result: what the search reads (Command), and what the row shows and does. */
@@ -90,6 +91,7 @@ export function tableSearch(ctx: Ctx, prep: () => Prep | undefined, dock: (slot:
     add('Action', 'act:endFight', 'End fight', 'x', leaving(() => s.endFight()), { keywords: ['combat', 'initiative', 'stop', 'turn order', 'over'], ...table(), ...(full && !fighting ? { available: false, hint: 'No fight is on' } : {}) });
     const sky = atmo<Sky>(s.store, 'sky', 'day');
     for (const [id, name, icon] of SKIES) add('Action', `sky:${id}`, `Sky: ${name}`, icon, leaving(() => setAtmo(s.store, 'sky', id)), { keywords: ['time of day', 'light', 'dark', 'weather'], on: id === sky, ...table() });
+    add('Action', 'act:sun', 'Sun', 'sun', leaving(() => drawer.open('sun', sunSheet(ctx))), { keywords: ['shadows', 'light', 'sunlight', 'direction', 'time of day', 'brightness', 'angle'], on: !!s.sun(), ...table() });
     // (After the skies: "night" finds the sky before the panorama called Nightfall.)
     const world = s.worldNow(), round = ['world', 'horizon', 'landscape', 'surroundings', 'environment', 'backdrop', 'skybox', 'panorama', 'hdri', '360'];
     for (const p of s.skies.all()) add('Action', `world:${p.id}`, `Around the table: ${p.name}`, 'sun', leaving(() => s.setWorld(p.id)), { keywords: round, on: p.id === world, ...table() });

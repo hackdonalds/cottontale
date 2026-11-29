@@ -53,6 +53,7 @@
 .drawer { position: absolute; left: 0; right: 0; bottom: calc(var(--dock) + var(--sb) + var(--kb)); max-height: 44%; display: flex; flex-direction: column; background: #2b211b; border-top: 1px solid #120d0a; border-radius: 14px 14px 0 0; box-shadow: 0 -6px 16px rgba(0, 0, 0, .4); padding: 0 calc(8px + var(--sr)) 0 calc(8px + var(--sl)); }
 .drawer[data-h="full"] { max-height: none; top: calc(var(--st) + 28px); }
 .drawer > header { flex: none; display: flex; align-items: center; gap: 8px; min-height: var(--tap); padding-left: 6px; font-size: 15px; }
+.sunDial output { flex: 0 0 3.2em; text-align: right; font-variant-numeric: tabular-nums; }
 .drawer > header button { padding: 0; background: none; box-shadow: none; }
 .drawer .body { flex: 1 1 auto; min-height: 0; overflow: hidden auto; overscroll-behavior: contain; display: flex; flex-direction: column; gap: 8px; padding: 0 0 10px; }
 .drawer .body > * { flex: none; }

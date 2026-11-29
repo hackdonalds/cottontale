@@ -24,7 +24,7 @@ import { areaKeys, boundsOf, copyEdits, kindOf, moveEdits, present, removeEdits,
 import { Look } from './look';
 import { onRegistry } from './registry';
 import { standees } from './standee';
-import type { DiceLook, Fog, Grade, Light } from './theme';
+import type { DiceLook, Fog, Grade, Light, SunSet } from './theme';
 import type { RigPlayer } from './rig';
 import { LooseView } from './looseview';
 import { decodeLoose } from './loose';
@@ -517,6 +517,8 @@ export class Board {
   private dim = 0.8;
   /** What the sky was last set to, so setting it again costs nothing. */
   private skySig = '';
+  /** The GM's say over the sun (`at:sun`, theme.ts): direction and strength, each else the sky's. */
+  private sunSet: SunSet | null = null;
   /** What a panel covers of the screen (see setInset). */
   private inset = { bottom: 0, right: 0 };
   /** How strongly fires, torches and crystals light the table: the GM's dial, 0 (out) to 2. */
@@ -916,7 +918,7 @@ export class Board {
 
   /** The sky, and with it the light: a named one, with whatever the board's theme changes about it (and its haze). */
   setSky(name: Sky, light?: Light, haze?: Fog): void {
-    const pano = this.pano, sig = JSON.stringify([name, light, haze, this.worldSig]);
+    const pano = this.pano, sig = JSON.stringify([name, light, haze, this.worldSig, this.sunSet]);
     if (sig === this.skySig) return;
     this.skySig = sig;
     this.skyArgs = [name, light, haze];
@@ -929,8 +931,9 @@ export class Board {
     fog.color.set(far);
     fog.near = ends.near;
     fog.far = ends.far;
+    const sunI = s.sunI * (this.sunSet?.i ?? 100) / 100;
     this.sun.color.set(s.sun);
-    this.sun.intensity = s.sunI;
+    this.sun.intensity = sunI;
     this.hemi.color.set(pano ? pano.sky : s.hemi);
     this.hemi.groundColor.set(pano ? pano.ground : WOOD_BOUNCE);
     // The photo lights the scene from all round too (its environment): the plain fill gives way to it.
@@ -938,7 +941,7 @@ export class Board {
     this.aimSun(pano);
     this.spill = s.spill;
     // A flame lights little under a high sun and a room after dark.
-    this.dim = 0.8 * (1 - 0.55 * Math.min(1, s.sunI / 4));
+    this.dim = 0.8 * (1 - 0.55 * Math.min(1, sunI / 4));
     if (this.controls) this.relight(); // (the first sky is set while the board is still being put together)
     this.scene.environmentIntensity = pano ? 0.55 : s.sheen;
     this.look?.setGlow(this.spill * (0.5 + 0.5 * Math.min(this.glow, 2)));
@@ -965,10 +968,30 @@ export class Board {
 
   /** Put the sun where the panorama's is (kept high enough to throw short shadows), else over the table's shoulder. */
   private aimSun(pano: Panorama | null): void {
+    const set = this.sunSet;
+    if (set?.r !== undefined && set.u !== undefined) { // where the GM put it, as asked
+      const r = (set.r * Math.PI) / 180, u = (set.u * Math.PI) / 180;
+      this.sunOffset.set(Math.cos(r) * Math.cos(u), Math.sin(u), Math.sin(r) * Math.cos(u)).multiplyScalar(SUN_OFFSET.length());
+      this.sunAt.x = Infinity;
+      return;
+    }
     const [x, y, z] = pano?.sun ? turnDir(pano.sun, -pano.turn) : SUN_OFFSET.clone().normalize().toArray();
     const flat = Math.hypot(x, z) || 1, up = Math.min(Math.sin((70 * Math.PI) / 180), Math.max(Math.sin((28 * Math.PI) / 180), y)), across = Math.sqrt(1 - up * up);
     this.sunOffset.set((x / flat) * across, up, (z / flat) * across).multiplyScalar(SUN_OFFSET.length());
     this.sunAt.x = Infinity; // place it again on the next frame
+  }
+
+  /** Move the sun (theme.ts, `SunSet`); null hands it back to the sky. */
+  setSun(set: SunSet | null): void {
+    if (JSON.stringify(set) === JSON.stringify(this.sunSet)) return;
+    this.sunSet = set;
+    this.setSky(...this.skyArgs);
+    this.touched(); // the shadows move
+  }
+  /** Where the sun stands now and how strong it is, as the Sun drawer's dials read it. */
+  sunNow(): Required<SunSet> {
+    const o = this.sunOffset.clone().normalize(), deg = (a: number) => Math.round((a * 180) / Math.PI);
+    return { r: (deg(Math.atan2(o.z, o.x)) + 360) % 360, u: deg(Math.asin(o.y)), i: this.sunSet?.i ?? 100 };
   }
 
   /** The finished picture's grade, where a theme has one of its own (nothing to do on a device that draws plain). */

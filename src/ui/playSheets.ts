@@ -7,7 +7,7 @@ import { MINIS, PLAYER_COLORS } from '../catalog';
 import { moveInOrder } from '../rules';
 import { SHOTS } from '../shots';
 import { SOUNDSCAPES } from '../sound';
-import { atmo, setAtmo } from '../theme';
+import { atmo, setAtmo, SUN_I, SUN_UP, type SunSet } from '../theme';
 import { TABLE } from '../panorama';
 import { panoStrip } from './skyPage';
 import { btn, esc, h, ico } from './dom';
@@ -245,7 +245,51 @@ export function miniMoreSheet({ s, drawer, notice }: Ctx): DrawerOpts {
 }
 
 /** Menu → This scene (the GM's): the soundboard, the soundscape, the sky and the world around the table, one tap each. */
-export function sceneSection({ s }: Ctx, make?: () => void): Node[] {
+/**
+ * The sun, moved during play: round the table, how high, how strong. Half height and it stays up,
+ * so the shadows can be watched swinging (two fingers still turn the camera). Writes `at:sun` for
+ * everyone at most every 250 ms while a dial is dragged; "Follow the sky" hands it back.
+ */
+export function sunSheet({ s, notice }: Ctx): DrawerOpts {
+  let wait: ReturnType<typeof setTimeout> | null = null, next: SunSet | null = null;
+  const flush = () => { if (wait) clearTimeout(wait); wait = null; s.setSun(next); };
+  const put = (v: SunSet) => { next = v; if (!wait) wait = setTimeout(flush, 250); };
+  return {
+    title: 'Sun', height: 'half', stay: true,
+    closed: () => { if (wait) flush(); },
+    render(body) {
+      const set = s.sun(), now = s.sunNow();
+      const own = () => (next ? next.r !== undefined : set?.r !== undefined);
+      // (A dial under a finger keeps the drawer from being redrawn: what says whose sun it is follows the dials itself.)
+      const follow = btn('Follow the sky', () => { next = null; flush(); paint(false); notice.say('The sun follows the sky again.'); }, { icon: 'sun', on: !set, title: 'Put the sun back where the sky or the world round the table has it' });
+      const hint = h('p', { class: 'hint' });
+      const paint = (moved: boolean) => {
+        follow.classList.toggle('on', !moved);
+        follow.setAttribute('aria-pressed', String(!moved));
+        hint.textContent = own() ? 'Everyone sees the sun where you put it. Low for long shadows, high for short ones.' : 'The sun stands where the sky has it. Move a dial to put it somewhere else for everyone.';
+      };
+      const dial = (label: string, min: number, max: number, value: number, fmt: (v: number) => string, patch: (v: number) => SunSet) => {
+        const input = h('input', { type: 'range', min, max, step: 1, value, 'aria-label': label }), out = h('output', { text: fmt(value) });
+        input.oninput = () => { out.textContent = fmt(+input.value); put(patch(+input.value)); paint(true); };
+        input.onchange = () => { put(patch(+input.value)); flush(); };
+        return h('label', { class: 'slider sunDial' }, h('span', { text: label }), input, out);
+      };
+      // Turning one dial pins the other where it showed: direction is one thing (round and height together).
+      const cur = () => ({ ...now, ...next });
+      body.append(
+        dial('Round', 0, 359, now.r, (v) => `${v}°`, (v) => ({ ...cur(), r: v })),
+        dial('Height', SUN_UP[0], SUN_UP[1], Math.max(SUN_UP[0], now.u), (v) => `${v}°`, (v) => ({ ...cur(), u: v })),
+        dial('Strength', SUN_I[0], SUN_I[1], now.i, (v) => `${v}%`, (v) => (own() ? { ...cur(), i: v } : { i: v })),
+        h('div', { class: 'chips' }, follow),
+        hint,
+      );
+      paint(!!set);
+    },
+  };
+}
+
+export function sceneSection(ctx: Ctx, make?: () => void): Node[] {
+  const { s } = ctx;
   const SKY: [Sky, string][] = [['day', 'Day'], ['dusk', 'Dusk'], ['night', 'Night']];
   const sfx = h('div', { class: 'chips' });
   renderSoundboard(sfx, s.tableSounds, s.full());
@@ -260,5 +304,6 @@ export function sceneSection({ s }: Ctx, make?: () => void): Node[] {
     // A panorama brings its own light; the bare table's is one of three skies.
     world === TABLE && h('p', { class: 'hint', text: 'Sky' }),
     world === TABLE && h('div', { class: 'chips' }, ...SKY.map(([id, label]) => btn(label, () => setAtmo(s.store, 'sky', id), { on: id === sky, cls: 'chip' }))),
+    h('div', { class: 'chips' }, btn(s.sun() ? 'Sun: moved' : 'Sun', () => ctx.drawer.open('sun', sunSheet(ctx)), { icon: 'sun', on: !!s.sun(), title: 'Move the sun: where shadows fall, and how bright it is' })),
   ].filter((n): n is HTMLElement => !!n);
 }
