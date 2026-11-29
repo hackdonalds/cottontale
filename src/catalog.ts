@@ -1,6 +1,7 @@
 // Everything that can be put on the table. All models are built from
 // primitives at runtime, so the game ships with no art assets.
 import * as THREE from 'three';
+import type { Anim } from './moves';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { kitMesh, kitPending, kitProp } from './kit';
 import { GROUND, LIQUID } from './lands';
@@ -177,7 +178,13 @@ export const PROPS: Record<string, PropDef> = {
   },
 };
 
-export interface MiniDef { name: string; icon: string; make?: () => THREE.Object3D[]; mesh?: Ready; height: number }
+export interface MiniDef {
+  name: string; icon: string; make?: () => THREE.Object3D[]; mesh?: Ready; height: number;
+  /** A figure that moves: a fresh copy, bones and all, for each figure on the table (its `userData.rig` plays it). */
+  rig?: () => THREE.Object3D;
+  /** …and what it can play (moves.ts). */
+  anim?: Anim;
+}
 
 const SKIN = '#e8b98f';
 const eyes = (y: number, z: number, dx = 0.07, r = 0.028, c = '#1b1b1f') => [
@@ -693,9 +700,10 @@ export function makeProp(id: string, at: [number, number, number] = [0, 0, 0], c
   return group(...copies(`p:${id}`, () => def.make?.().children.slice() ?? []));
 }
 /** The figure of a mini, without its base. */
-export function makeMini(kind: string): THREE.Mesh[] {
+export function makeMini(kind: string): THREE.Object3D[] {
   const def = Object.hasOwn(MINIS, kind) ? MINIS[kind] : null;
   if (!def) return [new THREE.Mesh(STANDIN_MINI, STANDIN)];
+  if (def.rig) return [def.rig()];
   if (def.mesh) return [ready(def.mesh)];
   const k = kitMesh(`m_${kind}`);
   if (k) return [k];

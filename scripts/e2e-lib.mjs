@@ -206,3 +206,53 @@ export const DENSE = { name: 'scan.glb', mimeType: 'model/gltf-binary', buffer: 
 
 /** The alpha of the picture being cut out, at its corner and in its middle. */
 export const cutAlpha = (page) => page.evaluate(() => { const c = document.querySelector('.impCut'), d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data; return { corner: d[3 + (2 * c.width + 2) * 4], mid: d[3 + ((c.height >> 1) * c.width + (c.width >> 1)) * 4], w: c.width }; });
+/**
+ * A figure that moves (src/moves.ts, src/rigIngest.ts): a box 0.5 × 1.6 × 0.5 on two bones (hips,
+ * chest) under an "Armature" scaled 2, with the clips a downloaded character comes with.
+ */
+export function walkerGlb() {
+  const chunks = [], bufferViews = [], accessors = [];
+  let at = 0;
+  const acc = (a, type, extra = {}) => {
+    const bytes = Buffer.from(a.buffer, a.byteOffset, a.byteLength);
+    bufferViews.push({ buffer: 0, byteOffset: at, byteLength: bytes.length }); chunks.push(bytes, Buffer.alloc((4 - (bytes.length % 4)) % 4)); at += (bytes.length + 3) & ~3;
+    const n = { SCALAR: 1, VEC3: 3, VEC4: 4, MAT4: 16 }[type];
+    accessors.push({ bufferView: bufferViews.length - 1, componentType: a instanceof Float32Array ? 5126 : a instanceof Uint8Array ? 5121 : 5125, count: a.length / n, type, ...extra });
+    return accessors.length - 1;
+  };
+  const b = boxPart(0.25, 0.8, 0.25), joints = new Uint8Array(32), weights = new Float32Array(32);
+  for (let i = 0; i < 8; i++) { joints[i * 4] = b.pos[i * 3 + 1] > 0.4 ? 1 : 0; weights[i * 4] = 1; }
+  // (the armature is scaled 2: each joint's inverse bind undoes that, and the chest's height on the hips)
+  const ibm = Float32Array.from([0.5, 0, 0, 0, 0, 0.5, 0, 0, 0, 0, 0.5, 0, 0, 0, 0, 1, 0.5, 0, 0, 0, 0, 0.5, 0, 0, 0, 0, 0.5, 0, 0, -0.4, 0, 1]);
+  const q = (a) => [0, 0, Math.sin(a / 2), Math.cos(a / 2)];
+  const clip = (name, dur, angles, forward = 0) => {
+    const n = angles.length, t = Float32Array.from(angles.map((_, i) => (i / (n - 1)) * dur));
+    const samplers = [{ input: acc(t, 'SCALAR', { min: [0], max: [dur] }), output: acc(Float32Array.from(angles.flatMap(q)), 'VEC4') }], channels = [{ sampler: 0, target: { node: 3, path: 'rotation' } }];
+    if (forward) { samplers.push({ input: acc(Float32Array.from([0, dur]), 'SCALAR', { min: [0], max: [dur] }), output: acc(Float32Array.from([0, 0, 0, 0, 0, forward]), 'VEC3') }); channels.push({ sampler: 1, target: { node: 2, path: 'translation' } }); }
+    return { name, samplers, channels };
+  };
+  const json = {
+    asset: { version: '2.0' }, scene: 0, scenes: [{ nodes: [0, 1] }],
+    nodes: [{ mesh: 0, skin: 0 }, { name: 'Armature', scale: [2, 2, 2], children: [2] }, { name: 'Hips', children: [3] }, { name: 'Chest', translation: [0, 0.4, 0] }],
+    meshes: [{ primitives: [{ attributes: { POSITION: acc(Float32Array.from(b.pos), 'VEC3'), JOINTS_0: acc(joints, 'VEC4'), WEIGHTS_0: acc(weights, 'VEC4') }, indices: acc(Uint32Array.from(b.idx), 'SCALAR'), material: 0 }] }],
+    materials: [{ pbrMetallicRoughness: { baseColorFactor: [0.85, 0.55, 0.2, 1] } }],
+    skins: [{ joints: [2, 3], inverseBindMatrices: acc(ibm, 'MAT4') }],
+    animations: [
+      clip('CharacterArmature|Idle', 2, [0, 0.08, 0, -0.08, 0]),
+      clip('CharacterArmature|Walk', 1, [0, 0.25, 0, -0.25, 0], 2),
+      clip('CharacterArmature|Death', 1.5, [0, 0.8, 1.4]),
+      clip('CharacterArmature|Sword_Slash', 0.8, [0, -0.9, 0.6, 0]),
+      clip('CharacterArmature|Spin_Kick', 1, [0, 1.5, 3, 0]),
+      clip('T-Pose', 0.1, [0, 0]),
+    ],
+    accessors, bufferViews,
+  };
+  json.buffers = [{ byteLength: at }];
+  let text = Buffer.from(JSON.stringify(json));
+  text = Buffer.concat([text, Buffer.alloc((4 - (text.length % 4)) % 4, 0x20)]);
+  const bin = Buffer.concat(chunks), head = Buffer.alloc(20), mid = Buffer.alloc(8);
+  head.writeUInt32LE(0x46546c67, 0); head.writeUInt32LE(2, 4); head.writeUInt32LE(28 + text.length + bin.length, 8); head.writeUInt32LE(text.length, 12); head.writeUInt32LE(0x4e4f534a, 16);
+  mid.writeUInt32LE(bin.length, 0); mid.writeUInt32LE(0x004e4942, 4);
+  return Buffer.concat([head, text, mid, bin]);
+}
+export const WALKER = { name: 'Knight_Animated.glb', mimeType: 'model/gltf-binary', buffer: walkerGlb() };

@@ -84,6 +84,23 @@ export function mul(a: ArrayLike<number>, b: ArrayLike<number>): Mat4 {
   for (let c = 0; c < 4; c++) for (let r = 0; r < 4; r++) o[c * 4 + r] = a[r] * b[c * 4] + a[4 + r] * b[c * 4 + 1] + a[8 + r] * b[c * 4 + 2] + a[12 + r] * b[c * 4 + 3];
   return o;
 }
+/** The inverse of a 4×4 matrix (column-major); null if it has none. */
+export function invert(m: ArrayLike<number>): Mat4 | null {
+  const [a00, a01, a02, a03, a10, a11, a12, a13, a20, a21, a22, a23, a30, a31, a32, a33] = Array.from({ length: 16 }, (_, i) => m[i]);
+  const b00 = a00 * a11 - a01 * a10, b01 = a00 * a12 - a02 * a10, b02 = a00 * a13 - a03 * a10, b03 = a01 * a12 - a02 * a11;
+  const b04 = a01 * a13 - a03 * a11, b05 = a02 * a13 - a03 * a12, b06 = a20 * a31 - a21 * a30, b07 = a20 * a32 - a22 * a30;
+  const b08 = a20 * a33 - a23 * a30, b09 = a21 * a32 - a22 * a31, b10 = a21 * a33 - a23 * a31, b11 = a22 * a33 - a23 * a32;
+  const det = b00 * b11 - b01 * b10 + b02 * b09 + b03 * b08 - b04 * b07 + b05 * b06;
+  if (!det || !Number.isFinite(det)) return null;
+  const k = 1 / det;
+  return Float64Array.from([
+    (a11 * b11 - a12 * b10 + a13 * b09) * k, (a02 * b10 - a01 * b11 - a03 * b09) * k, (a31 * b05 - a32 * b04 + a33 * b03) * k, (a22 * b04 - a21 * b05 - a23 * b03) * k,
+    (a12 * b08 - a10 * b11 - a13 * b07) * k, (a00 * b11 - a02 * b08 + a03 * b07) * k, (a32 * b02 - a30 * b05 - a33 * b01) * k, (a20 * b05 - a22 * b02 + a23 * b01) * k,
+    (a10 * b10 - a11 * b08 + a13 * b06) * k, (a01 * b08 - a00 * b10 - a03 * b06) * k, (a30 * b04 - a31 * b02 + a33 * b00) * k, (a21 * b02 - a20 * b04 - a23 * b00) * k,
+    (a11 * b07 - a10 * b09 - a12 * b06) * k, (a00 * b09 - a01 * b07 + a02 * b06) * k, (a31 * b01 - a30 * b03 - a32 * b00) * k, (a20 * b03 - a21 * b01 + a22 * b00) * k,
+  ]);
+}
+export const identity = (): Mat4 => Float64Array.from(IDENTITY);
 /** A node's own transform: its matrix, or translation × rotation × scale. */
 export function nodeMatrix(node: Json): Mat4 {
   const m = nums(node.matrix, 16);
@@ -101,10 +118,10 @@ export function nodeMatrix(node: Json): Mat4 {
 // ---- looking before unpacking ---------------------------------------------------------------------
 
 const KNOWN = /^(KHR_mesh_quantization|EXT_meshopt_compression|KHR_meshopt_compression|KHR_texture_transform|EXT_texture_webp|KHR_texture_basisu|KHR_materials_\w+|KHR_lights_punctual|KHR_xmp_json_ld|EXT_mesh_gpu_instancing)$/;
-const SIZES: Record<string, number> = { SCALAR: 1, VEC2: 2, VEC3: 3, VEC4: 4 };
+const SIZES: Record<string, number> = { SCALAR: 1, VEC2: 2, VEC3: 3, VEC4: 4, MAT4: 16 };
 const BYTES: Record<number, number> = { 5120: 1, 5121: 1, 5122: 2, 5123: 2, 5125: 4, 5126: 4 };
 
-export interface Instance { mesh: number; matrix: Mat4 }
+export interface Instance { mesh: number; matrix: Mat4; /** The node that shows it, and the skin that node names (if any). */ node: number; skin?: number }
 export interface Inspect {
   /** Triangles drawn, counting a mesh once for every node that shows it. */
   triangles: number;
@@ -116,6 +133,8 @@ export interface Inspect {
   animated: boolean;
   /** Points and lines, which a piece does not have. */
   skipped: number;
+  /** Where each node of the scene stands (the first time it is met). */
+  worlds: Map<number, Mat4>;
 }
 
 /** How many triangles a mesh part has (0 for points and lines). Throws on one that is not a mesh part at all. */
@@ -161,7 +180,7 @@ export function inspect(json: Json, maxTris = INPUT_TRIS): Inspect {
     for (const n of nodes) for (const c of list(n?.children) as unknown[]) held.add(c as number);
     roots = nodes.map((_, i) => i).filter((i) => !held.has(i));
   }
-  const out: Inspect = { triangles: 0, parts: 0, instances: [], animated: list(json.animations).length > 0 || list(json.skins).length > 0, skipped: 0 };
+  const out: Inspect = { triangles: 0, parts: 0, instances: [], animated: list(json.animations).length > 0 || list(json.skins).length > 0, skipped: 0, worlds: new Map() };
   const meshTris = new Map<number, [tris: number, parts: number, skipped: number]>();
   const stack: [node: number, parent: ArrayLike<number>, depth: number][] = [];
   for (const r of [...roots].reverse()) stack.push([r as number, IDENTITY, 0]);
@@ -172,6 +191,7 @@ export function inspect(json: Json, maxTris = INPUT_TRIS): Inspect {
     // A graph that holds itself, or the same branch a thousand times over, is not a model.
     if (++visits > MAX_VISITS || depth > 64) return bad('That model is too complicated (its parts are nested too deep or too often).');
     const world = mul(parent, nodeMatrix(node));
+    if (!out.worlds.has(ni)) out.worlds.set(ni, world);
     if (node.mesh !== undefined) {
       const mi = index(node.mesh, meshes.length), mesh = meshes[mi];
       if (!isObj(mesh)) return bad('That model is damaged (it names a mesh it does not have).');
@@ -187,7 +207,8 @@ export function inspect(json: Json, maxTris = INPUT_TRIS): Inspect {
       }
       out.triangles += t[0]; out.parts += t[1]; out.skipped += t[2];
       if (out.triangles > maxTris) return bad(`That model has more than ${count(maxTris)} triangles. Make it simpler in the app it came from first.`);
-      if (t[0]) out.instances.push({ mesh: mi, matrix: world });
+      const skin = index(node.skin, list(json.skins).length);
+      if (t[0]) out.instances.push({ mesh: mi, matrix: world, node: ni, ...(skin >= 0 ? { skin } : {}) });
     }
     const kids = list(node.children) as unknown[];
     for (let i = kids.length - 1; i >= 0; i--) stack.push([kids[i] as number, world, depth + 1]);

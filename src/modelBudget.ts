@@ -7,3 +7,5 @@ export const PIECE: ModelBudget = { tris: 15_000, bytes: 1536 * 1024, atlas: 102
 /** A set piece: a building, a ship, a big monster's lair. */
 export const SET: ModelBudget = { tris: 50_000, bytes: 4 * 1024 * 1024, atlas: 2048 };
 export const GLB_MIME = 'model/gltf-binary';
+/** A figure that moves: a figure's triangles and picture, and room for its skeleton and clips. */
+export const RIGGED: ModelBudget = { tris: 15_000, bytes: 2560 * 1024, atlas: 1024 };

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { MeshoptDecoder } from 'meshoptimizer/decoder';
-import { GLB_MIME, GlbReader, INPUT_BYTES, ModelError, PIECE, SET, glbHeader, inspect, packAtlas, packGlb, splitGlb, type Json } from './glb';
+import { GLB_MIME, GlbReader, INPUT_BYTES, ModelError, PIECE, SET, glbHeader, inspect, mul, nodeMatrix, packAtlas, packGlb, splitGlb, type Json } from './glb';
 import { ingest, type AtlasJob } from './ingest';
 import { cellsFor, fitScale, parseModel, turned } from './model';
 import { checkStored } from './modelBuild';
@@ -334,5 +334,127 @@ describe('a model is made into a piece', () => {
     const { json, bin } = splitGlb(glb);
     json.images = [{ uri: 'https://example.com/track.png' }];
     await refuses(() => checkStored(packGlb(json, bin!), false), /other files/);
+  });
+});
+
+// ---- a figure that moves --------------------------------------------------------------------------------
+
+/**
+ * A two-bone figure: a box 1 × 2 × 1, its lower half on the hips, its upper half on the chest,
+ * the skeleton under an "Armature" scaled 2 (as Blender and Mixamo exports are), and two clips:
+ * a walk that bends the chest, lifts the hips a little and carries them 3 units forward, and one that only holds still.
+ */
+function rigged(): Uint8Array {
+  const chunks: Uint8Array[] = [], views: Json[] = [], accessors: Json[] = [];
+  let at = 0;
+  const acc = (a: Float32Array | Uint32Array | Uint8Array, type: string, extra: Json = {}) => {
+    const bytes = new Uint8Array(a.buffer, a.byteOffset, a.byteLength);
+    views.push({ buffer: 0, byteOffset: at, byteLength: bytes.length }); chunks.push(bytes); at += (bytes.length + 3) & ~3;
+    const n = ({ SCALAR: 1, VEC3: 3, VEC4: 4, MAT4: 16 } as Record<string, number>)[type];
+    accessors.push({ bufferView: views.length - 1, componentType: a instanceof Float32Array ? 5126 : a instanceof Uint8Array ? 5121 : 5125, count: a.length / n, type, ...extra });
+    return accessors.length - 1;
+  };
+  const b = box(1, 2, 1), joints = new Uint8Array(32), weights = new Float32Array(32);
+  for (let i = 0; i < 8; i++) { joints[i * 4] = b.pos[i * 3 + 1] > 1 ? 1 : 0; weights[i * 4] = 1; }
+  const ibm = Float32Array.from([0.5, 0, 0, 0, 0, 0.5, 0, 0, 0, 0, 0.5, 0, 0, 0, 0, 1, 0.5, 0, 0, 0, 0, 0.5, 0, 0, 0, 0, 0.5, 0, 0, -1, 0, 1]);
+  const t3 = Float32Array.from([0, 0.5, 1]), t2 = Float32Array.from([0, 1]);
+  const s = Math.sin(0.3), c = Math.cos(0.3);
+  const json: Json = {
+    asset: { version: '2.0' }, scene: 0, scenes: [{ nodes: [0, 1] }],
+    nodes: [{ mesh: 0, skin: 0 }, { name: 'Armature', scale: [2, 2, 2], children: [2] }, { name: 'Hips', children: [3] }, { name: 'Chest', translation: [0, 1, 0] }],
+    meshes: [{ primitives: [{ attributes: { POSITION: acc(Float32Array.from(b.pos), 'VEC3'), JOINTS_0: acc(joints, 'VEC4'), WEIGHTS_0: acc(weights, 'VEC4') }, indices: acc(Uint32Array.from(b.idx), 'SCALAR'), material: 0 }] }],
+    materials: [{ pbrMetallicRoughness: { baseColorFactor: [0.2, 0.6, 1, 1] } }],
+    skins: [{ joints: [2, 3], inverseBindMatrices: acc(ibm, 'MAT4') }],
+    animations: [
+      { name: 'Armature|Walk', samplers: [
+        { input: acc(t3, 'SCALAR', { min: [0], max: [1] }), output: acc(Float32Array.from([0, 0, 0, 1, 0, 0, s, c, 0, 0, 0, 1]), 'VEC4') },
+        { input: acc(t2, 'SCALAR', { min: [0], max: [1] }), output: acc(Float32Array.from([0, 0, 0, 0, 0.2, 3]), 'VEC3') },
+      ], channels: [{ sampler: 0, target: { node: 3, path: 'rotation' } }, { sampler: 1, target: { node: 2, path: 'translation' } }] },
+      { name: 'mixamo.com', samplers: [{ input: acc(t2, 'SCALAR', { min: [0], max: [1] }), output: acc(Float32Array.from([0, 0, 0, 1, 0, 0, 0, 1]), 'VEC4') }], channels: [{ sampler: 0, target: { node: 3, path: 'rotation' } }] },
+    ],
+    accessors, bufferViews: views,
+  };
+  const bin = new Uint8Array(at);
+  let o = 0;
+  for (const ch of chunks) { bin.set(ch, o); o += (ch.length + 3) & ~3; }
+  json.buffers = [{ byteLength: at }];
+  return packGlb(json, bin);
+}
+
+describe('a figure that moves keeps its skeleton and clips', () => {
+  it('stores one skin and its clips, and every point is where it was at rest', async () => {
+    const { glb, stats } = await ingest(rigged(), { rig: true });
+    expect(stats.animated).toBe(false);
+    expect(stats.clips).toEqual([{ name: 'Armature|Walk', dur: 1 }, { name: 'mixamo.com', dur: 0 }]);
+    expect(stats.notes.join(' ')).toMatch(/on the spot/);
+    expect(stats.notes.join(' ')).toMatch(/It moves: 2 animations, 2 bones/);
+    checkStored(glb, false, true);
+    await refuses(() => checkStored(glb, false), /not a model this table takes/);
+    const out = await read(glb), { json } = out;
+    await MeshoptDecoder.ready;
+    const r = new GlbReader(json, splitGlb(glb).bin, (t, n, sz, src, mode, filter) => MeshoptDecoder.decodeGltfBuffer(t, n, sz, src, mode, filter));
+    const prim = json.meshes[0].primitives[0], J = r.floats(prim.attributes.JOINTS_0, 4), W = r.floats(prim.attributes.WEIGHTS_0, 4), ibm = r.floats(json.skins[0].inverseBindMatrices, 16);
+    expect(json.skins[0].joints).toHaveLength(2);
+    // Where each joint stands, from the stored nodes (frame → hips → chest), and so where each point is drawn at rest.
+    const local = (n: Json) => nodeMatrix(n), [hips, chest] = json.skins[0].joints as number[];
+    const frame = json.nodes.findIndex((n: Json) => n.children?.includes(hips));
+    const world = [mul(local(json.nodes[frame]), local(json.nodes[hips]))];
+    world.push(mul(world[0], local(json.nodes[chest])));
+    const lo = [9, 9, 9], hi = [-9, -9, -9];
+    for (let i = 0; i < out.pos.count; i++) {
+      const p = [0, 0, 0];
+      for (let k = 0; k < 4; k++) {
+        const w = W.data[i * 4 + k];
+        if (!w) continue;
+        const j = J.data[i * 4 + k], m = mul(world[j], ibm.data.subarray(j * 16, j * 16 + 16)), v = out.pos.data.subarray(i * 3, i * 3 + 3);
+        for (let e = 0; e < 3; e++) p[e] += w * (m[e] * v[0] + m[4 + e] * v[1] + m[8 + e] * v[2] + m[12 + e]);
+      }
+      // The upper half hangs from the chest, the lower from the hips.
+      expect(J.data[i * 4]).toBe(p[1] > 0.5 + 1e-3 ? 1 : 0);
+      for (let e = 0; e < 3; e++) { lo[e] = Math.min(lo[e], p[e]); hi[e] = Math.max(hi[e], p[e]); }
+    }
+    expect(lo.map((v) => +v.toFixed(3))).toEqual([-0.25, 0, -0.25]);
+    expect(hi.map((v) => +v.toFixed(3))).toEqual([0.25, 1, 0.25]);
+    // The walk bends the chest and no longer carries the hips away; the still clip moves nothing.
+    const walk = json.animations[0], move = walk.channels.find((c: Json) => c.target.path === 'translation');
+    const tr = r.floats(walk.samplers[move.sampler].output, 3);
+    const last = tr.data.length - 3;
+    expect(Math.abs(tr.data[last + 2] - tr.data[2])).toBeLessThan(1e-4); // forward: undone
+    expect(tr.data[last + 1]).toBeCloseTo(0.2, 4); // up and down: kept
+    expect(r.floats(walk.samplers[0].input, 1).count).toBe(16);
+    expect(json.animations[1].channels).toHaveLength(0);
+  });
+  it('a thing or a set piece stands as it was modelled', async () => {
+    for (const opts of [{ rig: false }, { set: true, rig: true }]) {
+      const { glb, stats } = await ingest(rigged(), opts);
+      expect(stats.clips).toEqual([]);
+      expect(stats.animated).toBe(true);
+      checkStored(glb, !!opts.set);
+    }
+  });
+});
+
+describe('a figure that moves, read back', () => {
+  it('is copied with bones of its own, sharing its geometry, and plays a verb by its clip', async () => {
+    const { decodeModel, copyRig, placeRig } = await import('./modelBuild');
+    const { glb, stats } = await ingest(rigged(), { rig: true });
+    const d = await decodeModel(glb, false, true), rig = d.rig!;
+    expect(rig.clips.map((c) => c.name)).toEqual(stats.clips.map((c) => c.name));
+    const place = placeRig(rig, { h: 1, cells: 1 }, 'minis');
+    expect(place.height).toBeCloseTo(1 + 0.08, 2);
+    const anim = { clips: stats.clips.map((c) => c.name), v: { walk: 0 }, own: [] as [number, string][] };
+    const a = copyRig(rig, place.matrix, anim, null), b = copyRig(rig, place.matrix, anim, null);
+    const meshes = [a, b].map((p) => { let m: import('three').SkinnedMesh | undefined; p.root.traverse((o) => { if ((o as import('three').SkinnedMesh).isSkinnedMesh) m = o as import('three').SkinnedMesh; }); return m!; });
+    expect(meshes[0].geometry).toBe(meshes[1].geometry);
+    expect(meshes[0].skeleton.bones[1]).not.toBe(meshes[1].skeleton.bones[1]);
+    expect(a.has('walk') && !a.has('attack') && !a.has('idle')).toBe(true);
+    a.set('walk');
+    expect(a.busy()).toBe(true);
+    for (let i = 0; i < 10; i++) a.update(0.05);
+    expect(meshes[0].skeleton.bones[1].quaternion.z).toBeGreaterThan(0.05); // the chest bends
+    expect(meshes[1].skeleton.bones[1].quaternion.z).toBe(0); // the other copy has not moved
+    a.set('idle');
+    for (let i = 0; i < 10; i++) a.update(0.05);
+    expect(a.busy()).toBe(false);
   });
 });

@@ -25,6 +25,7 @@ import { Look } from './look';
 import { onRegistry } from './registry';
 import { standees } from './standee';
 import type { DiceLook, Fog, Grade, Light } from './theme';
+import type { RigPlayer } from './rig';
 import { LooseView } from './looseview';
 import { decodeLoose } from './loose';
 import { TABLE_SPAN, tableTexture } from './table';
@@ -100,6 +101,24 @@ const POOL_LAMP = 1.6;
 /** Brushes that shape or dress the land (see rules.ts). */
 /** With a liquid in sight an idle table is drawn this often (about 25 times a second): enough for water to flow. */
 const FLOW_MS = 38;
+
+/**
+ * This device's performance tier (Menu → This device). Fast is for phones that struggle:
+ * Performant is what each device does as well as it can.
+ *
+ *                     Performant                         Fast
+ *   finished look     every pass (a phone: glow, grade)  none: drawn plain
+ *   resolution        up to 2× the screen's pixels       up to 1.5×
+ *   shadows           soft, 4096 (a phone: 1024)         hard-edged, 2048 (a phone: 512)
+ *   lamp shadows      on a desktop                       none
+ *   liquids           about 25 frames a second           about 13
+ *   figures that move idle (up to 8 in view)             hold still between moments
+ *
+ * Moments (a walk, a fall, an attack, an emote) play in both. Either way, if frames still run
+ * long, `adapt` gives up more on its own.
+ */
+export type Tier = 'fast' | 'performant';
+export const TIER_LIVE: Record<Tier, number> = { fast: 0, performant: 8 };
 /** How far up a figure a deep liquid comes: this much of its height. */
 const WAIST = 0.32;
 const LAND = new Set(['raise', 'lower', 'level', 'grow', 'paint']);
@@ -306,7 +325,13 @@ function propSolids(g: THREE.Group): Solid[] {
   return out;
 }
 
-interface Mini extends Feel { group: THREE.Group; target: THREE.Vector3; val: MiniVal; sig: string }
+interface Mini extends Feel {
+  group: THREE.Group; target: THREE.Vector3; val: MiniVal; sig: string;
+  /** A figure whose model moves (rig.ts): its own bones and clips. Carried over when the figure is rebuilt. */
+  rig?: RigPlayer; rigOf?: unknown;
+  /** Drawn see-through (a hidden figure, for the GM): its materials are its own copies. */
+  ghost?: boolean;
+}
 /** What a mini is in the middle of, for show only (see `src/feel.ts`): each is gone again once it has played out. */
 interface Feel {
   /** Falling over, or (`up`) getting back up: seconds in. */
@@ -511,7 +536,7 @@ export class Board {
   private ring: THREE.Mesh;
   private turnRing: THREE.Mesh;
   private pings: { mesh: THREE.Mesh; t: number }[] = [];
-  private anims: { id: string; kind: string; t: number; bubble: THREE.Sprite }[] = [];
+  private anims: { id: string; kind: string; t: number; bubble: THREE.Sprite; /** The figure's own clip plays it: no movement of ours. */ clip?: boolean }[] = [];
   /** Pieces rocking after a knock, by mini id or prop cell. Not shared: every device works them out alike. */
   private wobbles = new Map<string, Wobble>();
   private marquee: THREE.Mesh;
@@ -578,12 +603,19 @@ export class Board {
   private drawn = 0;
   private calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
   private coarse = matchMedia('(pointer: coarse)').matches;
+  private lowEnd = false;
+  /** See Tier. Set by the session from this device's own choice. */
+  tier: Tier = 'performant';
+  private grade: Grade | undefined;
+  /** Figures that idle in view, nearest first, at most TIER_LIVE: moved on ambient frames. */
+  private idlers: Mini[] = [];
+  private idledAt = 0;
   private last = performance.now();
 
   constructor(private canvas: HTMLCanvasElement, private store: Store, private hooks: BoardHooks) {
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
     this.renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
-    const lowEnd = this.coarse && ((navigator as { deviceMemory?: number }).deviceMemory ?? 8) <= 3;
+    const lowEnd = (this.lowEnd = this.coarse && ((navigator as { deviceMemory?: number }).deviceMemory ?? 8) <= 3);
     // Keep painted colours rich in bright light instead of washing out to white.
     this.renderer.toneMapping = THREE.NeutralToneMapping;
     this.renderer.shadowMap.enabled = !lowEnd;
@@ -874,6 +906,7 @@ export class Board {
 
   /** The finished picture's grade, where a theme has one of its own (nothing to do on a device that draws plain). */
   setGrade(grade?: Grade): void {
+    this.grade = grade;
     if (this.look?.setGrade(grade)) this.invalidate();
   }
   /** The table's dice (see theme.ts): the next ones picked up or thrown wear it. */
@@ -1354,6 +1387,7 @@ export class Board {
       return;
     }
     const was = m?.val ?? v; // before a rebuild forgets it
+    const first = !m; // a figure this device has not drawn before: whatever it is in the middle of has already happened
     const ghost = this.full && !!v.h;
     const fly = Math.max(0, Math.min(12, v.e || 0));
     const face = this.face(v);
@@ -1370,7 +1404,12 @@ export class Board {
       const hit = new THREE.Mesh(HIT, UNSEEN);
       hit.scale.y = def.height + 0.15;
       const body = new THREE.Group();
-      body.add(base, hit, ...makeMini(v.k));
+      // A figure that moves keeps its bones (and what it is in the middle of) when it is rebuilt for a new label or colour.
+      const rigOf = 'rig' in def ? def.rig : undefined, keep = !ghost && !m?.ghost && !!m?.rig && m.rigOf === rigOf;
+      const parts = keep ? [m!.rig!.root] : makeMini(v.k);
+      body.add(base, hit, ...parts);
+      const rig = parts.find((o) => o.userData.rig)?.userData.rig as RigPlayer | undefined;
+      if (rig && !keep && v.d && (first || !!was.d)) rig.set('down', true); // a new copy of a figure that was already down lies there
       body.scale.setScalar(s);
       body.position.y = fly;
       group.userData.body = body;
@@ -1399,7 +1438,7 @@ export class Board {
       group.position.copy(m ? m.group.position : pos);
       group.visible = m ? m.group.visible : false; // decided by refreshMinis before the next frame
       if (m) this.scene.remove(m.group);
-      m = { group, target: pos, val: v, sig, fall: m?.fall, squash: m?.squash, hop: m?.hop, vel: m?.vel }; // a rebuilt figure carries on with what it was doing
+      m = { group, target: pos, val: v, sig, fall: m?.fall, squash: m?.squash, hop: m?.hop, vel: m?.vel, rig, rigOf: rig ? rigOf : undefined, ghost }; // a rebuilt figure carries on with what it was doing
       this.minis.set(id, m);
       this.scene.add(group);
       if (this.selected === id) this.attachRing(m);
@@ -1407,7 +1446,9 @@ export class Board {
       this.visDirty = true;
     }
     m.val = v;
-    if (!!was.d !== !!v.d) m.fall = { t: 0, up: !v.d }; // knocked down, or helped up
+    // Knocked down, or helped up: a figure with a clip for it plays it; any other topples over.
+    if (!!was.d !== !!v.d && !this.liesByClip(m)) m.fall = { t: 0, up: !v.d };
+    if (m.rig) { m.rig.set(v.d ? 'down' : m.rig.state === 'walk' ? 'walk' : 'idle', first); this.lifeDirty = true; }
     if (this.gesture?.mini !== id) {
       m.target.copy(pos);
       if (was.x !== v.x || was.y !== v.y || was.z !== v.z) this.hop(m, v.x - was.x, v.z - was.z);
@@ -1418,22 +1459,43 @@ export class Board {
 
   /** A mini's resting pose: facing, flying height, and lying down when knocked out. */
   private pose(m: Mini): void {
-    const body = m.group.children[0], v = m.val;
-    body.rotation.set(v.d ? -Math.PI / 2 : 0, ((v.r || 0) * Math.PI) / 4, 0, 'YXZ');
-    body.position.set(0, Math.max(0, Math.min(12, v.e || 0)) + (v.d ? 0.22 * (v.s || 1) : 0), 0);
+    const body = m.group.children[0], v = m.val, flat = !!v.d && !this.liesByClip(m);
+    body.rotation.set(flat ? -Math.PI / 2 : 0, ((v.r || 0) * Math.PI) / 4, 0, 'YXZ');
+    body.position.set(0, Math.max(0, Math.min(12, v.e || 0)) + (flat ? 0.22 * (v.s || 1) : 0), 0);
     this.posture(m);
   }
 
-  /** Play a short emote on a mini: a little movement and an emoji popping up over its head. */
+  /** Does this figure lie down by a clip of its own (rather than toppling over)? */
+  private liesByClip(m: Mini): boolean { return !!m.rig?.has('die'); }
+
+  /** The moves a figure can play besides the emotes: its model's own (moves.ts). */
+  movesOf(id: string | null): string[] {
+    const k = id ? this.minis.get(id)?.val.k : undefined, def = k && Object.hasOwn(MINIS, k) ? MINIS[k] : undefined;
+    return def?.anim?.own.map(([, n]) => n) ?? [];
+  }
+  /** A figure's model plays a verb if it has a clip for it (a hit, an attack); a figure without one does nothing. */
+  react(id: string, verb: string): void {
+    const m = this.minis.get(id);
+    if (m?.rig && m.group.visible && m.rig.play(verb)) this.invalidate();
+  }
+
+  /**
+   * Play a short emote on a mini: a little movement and an emoji popping up over its head. A
+   * figure whose model has a clip for it plays the clip instead of the movement; one of its
+   * own moves (by name) plays with no emoji.
+   */
   emote(id: string, kind: string): void {
     const m = this.minis.get(id);
-    if (!m || !EMOTES[kind] || !m.group.visible) return;
+    if (!m || !m.group.visible) return;
+    const played = !!m.rig?.play(kind);
+    if (played) this.invalidate();
+    if (!EMOTES[kind]) return;
     const bubble = textSprite((g) => { g.font = '72px system-ui, sans-serif'; g.fillText(EMOTES[kind], 48, 52); }, 96, 96, 0.7);
     (bubble.material as THREE.SpriteMaterial).depthTest = false;
     bubble.renderOrder = 18;
     m.group.add(bubble);
     this.anims = this.anims.filter((a) => { if (a.id === id) a.bubble.removeFromParent(); return a.id !== id; });
-    this.anims.push({ id, kind, t: 0, bubble });
+    this.anims.push({ id, kind, t: 0, bubble, clip: played });
     this.invalidate();
   }
   private animate(dt: number): boolean {
@@ -1450,7 +1512,7 @@ export class Board {
       this.pose(m);
       const body = m.group.children[0], s = m.val.s || 1, top = (m.val.e || 0) + (MINIS[m.val.k]?.height ?? STANDIN_HEIGHT) * s;
       const w = Math.sin(Math.min(1, u * 2) * Math.PI); // one swell over the first half
-      if (!m.val.d) switch (a.kind) {
+      if (!m.val.d && !a.clip) switch (a.kind) {
         case 'attack': this.lunge(a.id, m, w * 0.45, w * 0.35) || (body.translateZ(w * 0.45), body.rotateX(w * 0.35)); break;
         case 'hurt': body.position.x += Math.sin(a.t * 55) * 0.07 * (1 - u); this.lunge(a.id, m, -w * 0.25, -w * 0.3) || body.rotateX(-w * 0.3); break;
         case 'cheer': body.position.y += Math.abs(Math.sin(u * Math.PI * 2)) * 0.4; body.rotateY(u * Math.PI * 2); break;
@@ -1460,7 +1522,10 @@ export class Board {
       a.bubble.position.set(0, top + 0.9 + u * 0.5, 0);
       (a.bubble.material as THREE.SpriteMaterial).opacity = Math.min(1, (1 - u) * 3);
     }
-    return this.anims.length > 0;
+    // Figures that move: a moment, a walk or a fall is drawn every frame; an idle only on ambient frames (see breathe).
+    let moving = false;
+    for (const m of this.minis.values()) if (m.rig?.busy()) { m.rig.update(dt); moving = true; }
+    return this.anims.length > 0 || moving;
   }
 
   // ---- knocks ----------------------------------------------------------------
@@ -1709,6 +1774,7 @@ export class Board {
     const seen = (id: string) => { const m = this.minis.get(id); return m?.group.visible ? m.val : null; };
     const from = seen(shot.a), at = shot.b, to = typeof at === 'string' ? seen(at) : at;
     if (!from || !to || !SHOTS[shot.k]) return false;
+    this.react(shot.a, 'attack'); // a figure with an attack of its own looses it
     const path = shotPath(this.store, from, to);
     this.shots.fire(shot.k, path.a, path.b, (vx, vz) => {
       const push = SHOTS[shot.k].push;
@@ -1745,6 +1811,8 @@ export class Board {
   private hop(m: Mini, dx: number, dz: number): void {
     const from = m.group.position.clone(), dist = Math.hypot(m.target.x - from.x, m.target.z - from.z);
     m.hop = { from, t: 0, ...hopPlan(dist, m.target.y - from.y), dx, dz };
+    // A figure that walks walks there: low to the ground, and long enough for a few steps.
+    if (m.rig?.has('walk') && !m.val.d) { m.hop.h *= 0.12; m.hop.dur = Math.max(m.hop.dur, Math.min(1.6, 0.25 + dist * 0.22)); m.rig.set('walk'); }
     m.vel = undefined;
     this.invalidate();
   }
@@ -1803,11 +1871,12 @@ export class Board {
       if (h) {
         h.t += dt;
         at.set(...hopAt(h.from.toArray(), m.target.toArray(), h.h, h.t / h.dur));
-        if (h.t >= h.dur) { m.hop = undefined; this.land(id, m, h.dx, h.dz); }
+        if (h.t >= h.dur) { m.hop = undefined; this.land(id, m, h.dx, h.dz); if (m.rig?.state === 'walk') m.rig.set('idle'); }
         moving = true;
         continue;
       }
-      if (at.distanceToSquared(m.target) < 1e-6) { m.vel = undefined; continue; }
+      if (at.distanceToSquared(m.target) < 1e-6) { m.vel = undefined; if (m.rig?.state === 'walk') m.rig.set('idle'); continue; }
+      if (m.rig && !m.val.d && at.distanceToSquared(m.target) > 0.01) m.rig.set('walk');
       const x = at.x, z = at.z;
       at.lerp(m.target, k);
       moving = true;
@@ -2541,7 +2610,21 @@ export class Board {
       this.alive = this.lamps.some((l) => l.visible) || this.stirs();
     }
     if (fresh) this.flowing = this.ambient && this.flows(); // (the camera may have turned to it or away since)
-    return { on: this.ambient, hidden: document.hidden, slowed: this.slowed, alive: this.alive || this.flowing };
+    if (fresh) this.idlers = this.ambient ? this.idling() : [];
+    return { on: this.ambient, hidden: document.hidden, slowed: this.slowed, alive: this.alive || this.flowing || this.idlers.length > 0 };
+  }
+  /** The figures that idle where the camera can see them, nearest first, as many as the tier lets move. */
+  private idling(): Mini[] {
+    const cap = TIER_LIVE[this.tier];
+    if (!cap) return [];
+    const view = this.viewed.setFromProjectionMatrix(this.viewing.multiplyMatrices(this.camera.projectionMatrix, this.camera.matrixWorldInverse));
+    const near: [number, Mini][] = [], ball = new THREE.Sphere();
+    for (const m of this.minis.values()) {
+      if (!m.rig?.idles() || !m.group.visible) continue;
+      ball.set(m.group.position, 1.5 * (m.val.s || 1));
+      if (view.intersectsSphere(ball)) near.push([m.group.position.distanceToSquared(this.camera.position), m]);
+    }
+    return near.sort((a, b) => a[0] - b[0]).slice(0, cap).map(([, m]) => m);
   }
   /** Is any liquid where the camera can see it? */
   private flows(): boolean {
@@ -2573,6 +2656,12 @@ export class Board {
     const live = ambientLive(this.ambience()), s = now / 1000;
     setWind(live ? s : 0, live ? 1 : 0);
     if (live) setLiquidClock(s); // (stopped, a liquid stays as it was: it does not jump back)
+    // Idling figures move on by the time since the last frame drawn (never a jump after a pause).
+    if (live && this.idlers.length) {
+      const step = Math.min(0.2, Math.max(0, (now - this.idledAt) / 1000));
+      for (const m of this.idlers) if (m.rig?.idles() && !m.rig.busy()) m.rig.update(step);
+    }
+    this.idledAt = now;
     this.lamps.forEach((lamp, i) => { lamp.intensity = (lamp.userData.base ?? 0) * (live ? flicker(s, i) : 1); });
     this.drawn = now;
     this.frames++;
@@ -3226,10 +3315,44 @@ export class Board {
       return;
     }
     this.quality++;
-    const base = Math.min(devicePixelRatio, 2);
+    const base = this.baseRatio();
     if (this.quality === 3) this.renderer.shadowMap.enabled = false;
     else this.renderer.setPixelRatio(Math.max(1, base * (this.quality === 1 ? 0.75 : 0.5)));
     if (this.quality === 3) this.scene.traverse((o) => { const m = (o as THREE.Mesh).material as THREE.Material | undefined; if (m) m.needsUpdate = true; });
+    this.resize();
+  }
+
+  /** A phone with little memory: Fast unless its player says otherwise. */
+  get weak(): boolean { return this.lowEnd; }
+  /** The most pixels a tier draws for each of the screen's. */
+  private baseRatio(): number { return Math.min(devicePixelRatio, this.tier === 'fast' ? 1.5 : 2); }
+
+  /** Change the performance tier (see Tier). Whatever `adapt` gave up is given back: this is the player's own choice. */
+  setTier(tier: Tier): void {
+    this.tier = tier;
+    const fast = tier === 'fast', want = fast || this.lowEnd ? 2 : this.coarse ? 1 : 0;
+    if (want >= 2) { this.look?.dispose(); this.look = null; }
+    else {
+      if (!this.look) {
+        this.look = new Look(this.renderer, this.scene, this.camera);
+        this.look.setGrade(this.grade);
+        this.look.setGlow(this.spill * (0.5 + 0.5 * Math.min(this.glow, 2)));
+      }
+      this.look.setLevel(want);
+    }
+    this.lookLevel = want;
+    this.quality = this.slow = 0;
+    this.slowed = false;
+    this.renderer.setPixelRatio(this.baseRatio());
+    this.renderer.shadowMap.enabled = !this.lowEnd;
+    this.renderer.shadowMap.type = fast ? THREE.PCFShadowMap : THREE.PCFSoftShadowMap;
+    this.sun.shadow.mapSize.setScalar(fast ? (this.coarse ? 512 : 2048) : this.coarse ? 1024 : 4096);
+    this.sun.shadow.map?.dispose();
+    this.sun.shadow.map = null;
+    for (const lamp of this.lamps) lamp.castShadow = !this.coarse && !fast;
+    this.scene.traverse((o) => { const mat = (o as THREE.Mesh).material as THREE.Material | THREE.Material[] | undefined; for (const x of Array.isArray(mat) ? mat : mat ? [mat] : []) x.needsUpdate = true; });
+    this.shadowDirty = true;
+    this.lifeDirty = true;
     this.resize();
   }
 
@@ -3300,7 +3423,8 @@ export class Board {
     // or flames to stir, and then only a few frames a second, with no shadows or labels redone.
     const stir = !busy;
     // Leaves get by on a few frames a second; a liquid in sight wants to flow, so it is drawn more often.
-    if (stir && !ambientDue(this.ambience(true), now, this.drawn, this.flowing ? FLOW_MS : undefined)) { this.wasBusy = false; return; }
+    const often = this.flowing || this.idlers.length ? FLOW_MS * (this.tier === 'fast' ? 2 : 1) : undefined;
+    if (stir && !ambientDue(this.ambience(true), now, this.drawn, often)) { this.wasBusy = false; return; }
     if (this.wasBusy && !stir) this.adapt(elapsed); // only judge frames that follow another drawn frame
     this.wasBusy = !stir; // (an ambient frame is late on purpose: it must not count as a slow one)
     this.stirred = stir;

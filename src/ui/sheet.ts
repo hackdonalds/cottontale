@@ -149,6 +149,8 @@ export function mountSystem(host: SheetHost): SystemUI {
       host.send({ y: 'sys', k, m: text });
       line(k, text);
     });
+    // A trigger's `play`: shown here and on every other device (a live message, like an emote: nothing is stored).
+    for (const p of fired.plays) { board.emote(p.id, p.move); host.send({ y: 'emote', id: p.id, e: p.move }); }
     fired.scripts.forEach((name, i) => {
       if (!runner) return;
       void runner(name, scriptCtx(sys, ev)).then((raw) => {
@@ -237,6 +239,7 @@ export function mountSystem(host: SheetHost): SystemUI {
       const def = current()?.rolls.find((r) => r.id === m.ri);
       if (def?.into === 'ini') store.set(key(m.id), { ...self.v, ini: Math.max(-99, Math.min(999, read.total)) });
     }
+    if (typeof m.tg === 'string' && !hidden) board.react(m.id, 'attack'); // a roll at someone: a figure with an attack plays it
     happened('roll', `r:${m.k}`, actor, piece(m.id), typeof m.tg === 'string' ? piece(m.tg) : undefined,
       { id: String(m.ri ?? '').slice(0, 24), total: read.total, nat: read.nat, ones: read.ones, ...(typeof m.vs === 'number' ? { vs: Math.trunc(m.vs) } : {}) });
   }

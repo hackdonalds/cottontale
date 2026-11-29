@@ -1,0 +1,16 @@
+{
+  "verbs": {
+    "idle": { "words": ["idle", "idling", "stand", "standing", "breathe", "breathing", "wait", "waiting", "neutral", "rest", "resting", "stance", "ready", "bored", "look", "looking"], "near": ["pose", "loop", "base"] },
+    "walk": { "words": ["walk", "walking", "walks", "locomotion", "move", "moving", "stroll", "march", "marching", "sneak", "creep", "fly", "flying", "swim", "swimming", "crawl"], "near": ["run", "running", "jog", "jogging", "sprint", "trot", "gallop", "forward"] },
+    "die": { "words": ["die", "dies", "dying", "death", "dead", "defeat", "defeated", "ko", "knockout", "knocked", "collapse", "fall", "falling"], "near": ["down", "lose", "faint"] },
+    "attack": { "words": ["attack", "attacking", "attacks", "slash", "punch", "strike", "swing", "melee", "stab", "kick", "bite", "claw", "hit1", "combo", "smash", "chop", "thrust", "jab", "sword", "axe", "shoot", "shooting", "fire", "cast", "spell"], "near": ["weapon", "shield", "bow", "magic", "throw"] },
+    "hurt": { "words": ["hurt", "gethit", "damage", "damaged", "hurtloop", "flinch", "recoil", "wound", "wounded", "pain", "react", "reaction", "impact", "stagger"], "near": ["hit", "block"] },
+    "cheer": { "words": ["cheer", "cheering", "victory", "celebrate", "celebration", "win", "dance", "dancing", "happy", "yes", "jump", "jumping", "taunt", "roar"], "near": ["fist", "pump", "clap"] },
+    "wave": { "words": ["wave", "waving", "greet", "greeting", "hello", "hi", "bye", "salute", "bow"], "near": ["point", "call"] },
+    "think": { "words": ["think", "thinking", "ponder", "confused", "shrug", "question", "look around", "search", "searching"], "near": ["head", "scratch", "talk", "talking"] },
+    "love": { "words": ["love", "heart", "kiss", "hug", "blow"], "near": ["happy", "laugh", "laughing"] },
+    "sleep": { "words": ["sleep", "sleeping", "lie", "lying", "lay", "laying", "sit", "sitting", "nap", "kneel"], "near": ["tired", "yawn", "crouch"] }
+  },
+  "skip": ["tpose", "t pose", "apose", "a pose", "bind", "bindpose", "reference", "refpose", "rest pose"],
+  "noise": ["armature", "mixamo", "mixamorig", "com", "anim", "animation", "action", "clip", "take", "characterarmature", "rig", "root", "scene", "layer", "baselayer", "default", "loop", "inplace", "in", "place", "seq", "final", "new", "copy", "track", "nla", "rootmotion", "ip"]
+}

@@ -280,7 +280,7 @@ describe('packs at the table', () => {
     expect(MINI_SHELVES['Ada’s pieces']).toEqual(['u-gm01:robot']);
     expect(PROP_SHELVES.Furniture).toContain('u-gm01:keg');
     expect(pieceState('u-gm01:robot')).toBe('waiting');
-    expect(isWaiting(makeMini('u-gm01:robot')[0].material)).toBe(true);
+    expect(isWaiting((makeMini('u-gm01:robot')[0] as THREE.Mesh).material)).toBe(true);
     expect(t.built).toEqual([]); // nothing is fetched until a piece is drawn
 
     want('u-gm01:robot'); // its file is not to be had yet
@@ -318,7 +318,7 @@ describe('packs at the table', () => {
     expect(t.built).toEqual(['u-gm01:robot']);
     expect(pieceState('u-gm01:robot')).toBe('ready');
     expect(pieceState('u-gm01:keg')).toBe('waiting');
-    expect(isWaiting(makeMini('u-gm01:robot')[0].material)).toBe(false);
+    expect(isWaiting((makeMini('u-gm01:robot')[0] as THREE.Mesh).material)).toBe(false);
     expect(MINIS['u-gm01:robot'].height).toBe(1);
     expect(heard).toBeGreaterThan(0);
     // Renaming the piece or the pack keeps what was built; a new file builds again.

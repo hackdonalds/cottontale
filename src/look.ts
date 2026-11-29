@@ -83,6 +83,11 @@ export class Look {
     this.composer.setPixelRatio(ratio);
     this.composer.setSize(w, h);
   }
+  /** Give its buffers back (the device went to the Fast tier). */
+  dispose(): void {
+    this.ao.dispose(); this.bloom.dispose(); this.bokeh.dispose(); this.grade.dispose();
+    this.composer.dispose();
+  }
   /** Draw the table, in focus at `focus` units from the camera. */
   render(focus: number): void {
     (this.bokeh.uniforms as Record<string, { value: number }>).focus.value = focus;

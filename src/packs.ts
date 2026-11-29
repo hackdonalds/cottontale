@@ -463,6 +463,18 @@ export function addPiece(ns: string, group: Group, name: string, entry: Entry, o
   return done.ok ? { ok: true, id: pieceId(ns, name) } : done;
 }
 
+/** Change some of a piece's own fields (a figure's moves, say), leaving it where it is. Read back as any entry is. */
+export function editPiece(ns: string, group: Group, name: string, patch: Record<string, unknown>): Done {
+  const raw = editable(ns);
+  if (typeof raw === 'string') return no(raw);
+  const mine = sub(sub(raw, 'pieces'), group), had = obj(mine[name]);
+  if (!had) return no('The pack has no such piece.');
+  const next = { ...had, ...patch }, clean = parseEntry(next, group);
+  if (!clean) return no('That would not be a piece this table can hold.');
+  mine[name] = { ...next, ...clean };
+  return write(ns, raw);
+}
+
 /** Take a piece out of its pack. Copies on a board stay in the table's data and are drawn as stand-ins. */
 export function removePiece(ns: string, group: Group, name: string): Done {
   const raw = editable(ns);

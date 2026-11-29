@@ -569,7 +569,7 @@ const gm = async (page, other) => {
       if (/url\(/.test(i?.getAttribute('style') ?? '')) pictured++;
       else if (!i || !(i.querySelector('svg') || i.textContent.trim())) blank.push(key);
     }
-    return { want: want.length, missing, misnamed, blank, pictured, plain: want.map(([k]) => k).filter((k) => have.get(k) && !/url\(/.test(have.get(k).querySelector('i')?.getAttribute('style') ?? '')), strangers: [...have.keys()].filter((k) => !want.some(([w]) => w === k)) };
+    return { want: want.length, missing, misnamed, blank, pictured, plain: want.map(([k]) => k).filter((k) => have.get(k) && !/url\(/.test(have.get(k).querySelector('i')?.getAttribute('style') ?? '')), strangers: [...have.keys()].filter((k) => !k.startsWith('t_') && !want.some(([w]) => w === k)) }; // (t_…: rooms, scatters and the copied area, made rather than catalogued)
   });
   console.log(`      ${tiles.want} pieces, ${tiles.pictured} with a picture from the sheet; drawn as a cube or a sign instead: ${tiles.plain.join(' ')}${tiles.missing.length ? `; without a tile: ${tiles.missing.join(' ')}` : ''}`);
   assert(tiles.missing.length === 0 && tiles.misnamed.length === 0 && tiles.strangers.length === 0, `the library has a tile for every piece of the catalog, under its name (${tiles.want}; missing ${tiles.missing.join(' ') || 'none'}; misnamed ${tiles.misnamed.join(' ') || 'none'})`);

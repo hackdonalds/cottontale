@@ -471,6 +471,8 @@ export type Edit =
   | { cond: string; on: boolean; who?: Who }
   | { say: string }
   | { roll: string; name?: string }
+  /** A figure plays a move: a verb (`attack`, `hurt`, `cheer`… see moves.ts) or one of its model's own moves by name. Shown, never stored. */
+  | { play: string; who?: Who }
   /** Extension point: handed to an injected runner (see `ScriptRunner`); ignored without one. */
   | { script: string };
 export const TRIGGER_ON = ['turn.start', 'turn.end', 'roll', 'hp.zero'] as const;
@@ -584,6 +586,11 @@ export function parseEdits(raw: unknown, notes: string[] = [], where = 'edits'):
       if (!parseDice(e.roll)) { bad(); continue; }
       known(e, ['roll', 'name'], where, notes);
       out.push({ roll: e.roll, ...(text(e.name, 24) ? { name: text(e.name, 24) } : {}) });
+    } else if (typeof e.play === 'string') {
+      const move = e.play.replace(/\s+/g, ' ').trim();
+      if (!move || move.length > 24) { bad(); continue; }
+      known(e, ['play', 'who'], where, notes);
+      out.push({ play: move, ...who });
     } else if (typeof e.script === 'string') {
       if (!/^[\w.-]{1,40}$/.test(e.script)) { bad(); continue; }
       known(e, ['script'], where, notes);
@@ -927,7 +934,7 @@ export interface RollFacts { id: string; total: number; nat: number; ones: numbe
 /** Something that happened at the table. `id` names this one happening, the same on every device. */
 export interface GameEvent { on: TriggerOn; id: string; self?: Piece; target?: Piece; roll?: RollFacts }
 /** What the triggers decided: pieces as they should now be stored, lines for the chat, scripts to run. */
-export interface Fired { minis: Piece[]; lines: string[]; scripts: string[] }
+export interface Fired { minis: Piece[]; lines: string[]; scripts: string[]; /** Moves to show (`play`): which figure, which move. */ plays: { id: string; move: string }[] }
 
 /**
  * Extension point. A trigger's `{ script: name }` is handed to a runner injected by the app
@@ -956,13 +963,14 @@ const applied = (p: Piece | undefined, id: string) => !!p && Array.isArray(p.v.f
  * applying one twice, or late, is harmless.
  */
 export function runEdits(sys: System, ev: GameEvent, edits: Edit[], rng: (sides: number) => number = () => 1): Fired {
-  const out: Fired = { minis: [], lines: [], scripts: [] };
+  const out: Fired = { minis: [], lines: [], scripts: [], plays: [] };
   if (applied(ev.self, ev.id) || applied(ev.target, ev.id)) return out;
   let self = ev.self?.v, target = ev.target?.v, roll = ev.roll ?? null;
   const scope = () => scopeOf(self ? derive(sys, self) : null, target ? derive(sys, target) : null, roll, { self: ev.self?.on, target: ev.target?.on });
   const nameOf = (p?: Piece) => p?.name || p?.v.n || 'Someone';
   for (const e of edits.slice(0, TRIGGERS * EDITS)) {
     if ('script' in e) { out.scripts.push(e.script); continue; }
+    if ('play' in e) { const p = e.who === 'target' ? ev.target : ev.self; if (p && out.plays.length < EDITS) out.plays.push({ id: p.id, move: e.play }); continue; }
     if ('say' in e) {
       out.lines.push(e.say.replace(/\{([^{}]{1,80})\}/g, (_, x: string) => (x === 'name' ? nameOf(ev.self) : x === 'target' ? nameOf(ev.target) : String(evalExpr(x, scope())))).slice(0, 200));
       continue;
@@ -987,7 +995,7 @@ export function runEdits(sys: System, ev: GameEvent, edits: Edit[], rng: (sides:
     if (e.who === 'target') target = next; else self = next;
   }
   const mark = (v: MiniVal): MiniVal => ({ ...v, fx: [...(Array.isArray(v.fx) ? v.fx : []), ev.id].slice(-FX) });
-  const did = out.lines.length > 0 || out.scripts.length > 0;
+  const did = out.lines.length > 0 || out.scripts.length > 0 || out.plays.length > 0;
   // Something that only spoke still marks the piece it was about, so it is not said again.
   if (ev.self && self && (self !== ev.self.v || (did && (!ev.target || target === ev.target.v)))) out.minis.push({ ...ev.self, v: mark(self) });
   if (ev.target && target && (target !== ev.target.v || (did && !ev.self))) out.minis.push({ ...ev.target, v: mark(target) });
@@ -1003,5 +1011,5 @@ export function fire(sys: System, ev: GameEvent, rng: (sides: number) => number 
     if (t.if && !evalExpr(t.if, scope)) continue;
     edits.push(...t.do);
   }
-  return edits.length ? runEdits(sys, ev, edits, rng) : { minis: [], lines: [], scripts: [] };
+  return edits.length ? runEdits(sys, ev, edits, rng) : { minis: [], lines: [], scripts: [], plays: [] };
 }

@@ -6,7 +6,7 @@
 
 import { generateSecretKey, getPublicKey } from 'nostr-tools/pure';
 import { BOULDER_REACH, boulderHits, simulateBoulder } from './boulder';
-import { Board, type MiniVal, type Ruler, type Sky, type Slab, type Tool, type Vec } from './board';
+import { Board, EMOTES, type MiniVal, type Ruler, type Sky, type Slab, type Tier, type Tool, type Vec } from './board';
 import { BLOCKS, MINIS, MINI_SHELVES, PROPS } from './catalog';
 import * as registry from './registry';
 import { loadKit, type Season } from './kit';
@@ -188,6 +188,7 @@ export async function startSession({ canvas, name, code, relays, color: myColor,
     const now = v.hp ?? v.mhp, was = prev.hp ?? prev.mhp;
     if (typeof now !== 'number' || typeof was !== 'number' || now === was || !shown(v)) return;
     hooks.hit(id, now - was);
+    if (now < was && !v.d) board.react(id, 'hurt'); // a figure whose model flinches does
   }
 
   // Restore our local copy of this table, then let the relays fill in the rest.
@@ -239,7 +240,7 @@ export async function startSession({ canvas, name, code, relays, color: myColor,
     const elsewhere = (msg.bd ?? '') !== here; // it happened on a board this device is not showing
     switch (msg.y) {
       case 'emote':
-        if (!elsewhere && typeof msg.id === 'string') { board.emote(msg.id, String(msg.e)); sound.emote(String(msg.e)); }
+        if (!elsewhere && typeof msg.id === 'string') { const e = String(msg.e).slice(0, 24); board.emote(msg.id, e); if (Object.hasOwn(EMOTES, e)) sound.emote(e); }
         break;
       case 'shot': {
         const shot = elsewhere ? null : readShot(store, msg, pid(from));
@@ -633,10 +634,11 @@ export async function startSession({ canvas, name, code, relays, color: myColor,
   const turnSel = () => blocked(ours() && board.turnPicked(), board.picked.length > 1 ? 'No room to turn it here.' : 'That cannot be turned.');
   const copySel = () => blocked(ours() && board.copyPicked(), 'No room beside it for a copy.');
   const removeSel = () => blocked(ours() && board.removePicked(), 'Nothing to remove.');
+  /** An emote, or one of the figure's own moves (its model's, by name): shown here and sent to everyone. */
   function emote(kind: string): void {
     if (!board.selected) return;
     board.emote(board.selected, kind);
-    sound.emote(kind);
+    if (Object.hasOwn(EMOTES, kind)) sound.emote(kind);
     void send({ y: 'emote', id: board.selected, e: kind });
   }
   /** Pick what to shoot: the next tap on a mini or on the table is the target. Shown to everyone, changes nothing. */
@@ -759,6 +761,8 @@ export async function startSession({ canvas, name, code, relays, color: myColor,
   // This device's own choices (not shared): ambient motion (off by default for those who ask for
   // less motion; it also saves battery) and whether the camera follows the turn order.
   const local = {
+    /** Fast or Performant (board.ts, Tier): a phone short of memory starts on Fast. */
+    tier: (ls.get('tier') === 'fast' || ls.get('tier') === 'performant' ? ls.get('tier') : board.weak ? 'fast' : 'performant') as Tier,
     ambient: (ls.get('ambient') ?? (matchMedia('(prefers-reduced-motion: reduce)').matches ? '0' : '1')) === '1',
     follow: display || ls.get('follow') !== '0', // a table screen is nobody's to steer: it goes where the turn is
   };
@@ -771,6 +775,13 @@ export async function startSession({ canvas, name, code, relays, color: myColor,
   }
   board.setAmbient(local.ambient);
   board.followTurns = local.follow;
+  board.setTier(local.tier);
+  function setTier(t: Tier): void {
+    local.tier = t;
+    ls.set('tier', t);
+    board.setTier(t);
+    later();
+  }
 
   // ---- role, settings, the board in view: all derived from the store ----
 
@@ -1094,7 +1105,7 @@ export async function startSession({ canvas, name, code, relays, color: myColor,
     // boards
     here: () => here, boardList, boardName, activeBoard, newBoard, renameBoard, lookAtBoard, bringEveryone, deleteBoard,
     // atmosphere and themes
-    known, gameTheme, themesOffered, pickTheme, setSound, local, setLocal,
+    known, gameTheme, themesOffered, pickTheme, setSound, local, setLocal, setTier,
     // scenes and the whole table
     gen: { get opts() { return genOpts; }, set opts(o: GenOpts) { genOpts = o; later(); }, get recent() { return genRecent; }, presets, presetOf, presetFor, scene: sceneRec, build: buildScene, reroll, refurnish, lockRoom, newSeed },
     starterScene, emptyBoard, clearBoard, exportTable, importTable, slabCode, loadSlab,

@@ -519,6 +519,14 @@ describe('triggers', () => {
     expect(parseSystem({ ...HEARTS, sections: [{ name: '', fields: [{ id: 'on', name: 'On', type: 'number' }] }] })?.sections[0]?.fields.some((f) => f.id === 'on') ?? false).toBe(false); // the word is taken
   });
 
+  it('plays a move on a figure, the actor or its target, by a verb or a name', () => {
+    expect(parseEdits([{ play: 'attack' }, { play: ' Big   swing ', who: 'target' }, { play: '' }, { play: 'x'.repeat(30) }, { play: 3 }])).toEqual([{ play: 'attack' }, { play: 'Big swing', who: 'target' }]);
+    const loud = sys({ ...HEARTS, triggers: [{ on: 'roll', do: [{ play: 'attack' }, { play: 'hurt', who: 'target' }] }] });
+    const out = fire(loud, damage(3));
+    expect(out.plays).toEqual([{ id: 'h', move: 'attack' }, { id: 'o', move: 'hurt' }]);
+    expect(out.minis[0].v.fx).toEqual(['r:1']); // shown once: a repeat of the event plays nothing
+    expect(fire(loud, { ...damage(3), self: { ...hero(), v: out.minis[0].v } }).plays).toEqual([]);
+  });
   it('applies damage to the target and says so', () => {
     const out = fire(lantern, damage(6));
     expect(out.lines).toEqual(['Ogre takes 6 damage.']);
@@ -530,8 +538,8 @@ describe('triggers', () => {
   });
   it('does nothing when its condition does not hold or the roll is another', () => {
     const noTarget: GameEvent = { on: 'roll', id: 'r:2', self: hero(), roll: { id: 'damage', total: 6, nat: 6, ones: 0 } };
-    expect(fire(lantern, noTarget)).toEqual({ minis: [], lines: [], scripts: [] });
-    expect(fire(lantern, { ...damage(6), roll: { id: 'str', total: 6, nat: 6, ones: 0 } })).toEqual({ minis: [], lines: [], scripts: [] });
+    expect(fire(lantern, noTarget)).toEqual({ minis: [], lines: [], scripts: [], plays: [] });
+    expect(fire(lantern, { ...damage(6), roll: { id: 'str', total: 6, nat: 6, ones: 0 } })).toEqual({ minis: [], lines: [], scripts: [], plays: [] });
     expect(fire(lantern, { on: 'roll', id: 'r:3', self: hero(), roll: { id: 'attack', total: 21, nat: 19, ones: 0 } }).lines).toEqual([]);
     const crit = fire(lantern, { on: 'roll', id: 'r:4', self: hero(), roll: { id: 'attack', total: 23, nat: 20, ones: 0 } });
     expect(crit.lines).toEqual(['Hero strikes true: a natural 20!']);
@@ -542,7 +550,7 @@ describe('triggers', () => {
     const first = fire(lantern, damage(6));
     const after = first.minis[0];
     // The same event again, against the table as it now is: nothing.
-    expect(fire(lantern, damage(6, 'r:1', after))).toEqual({ minis: [], lines: [], scripts: [] });
+    expect(fire(lantern, damage(6, 'r:1', after))).toEqual({ minis: [], lines: [], scripts: [], plays: [] });
     // Two devices that both believed they were the one, working from the same table, write the same piece.
     expect(fire(lantern, damage(6)).minis).toEqual(first.minis);
     // Another event still applies, and both are remembered.
@@ -560,7 +568,7 @@ describe('triggers', () => {
     const out = fire(lantern, burning, () => 3);
     expect(out.lines).toEqual(['Hero · Burning: 3 [3]']);
     expect(out.minis).toEqual([{ id: 'h', name: 'Hero', v: { ...burning.self!.v, hp: 7, fx: ['ts:9:h'] } }]);
-    expect(fire(lantern, { ...burning, self: hero() })).toEqual({ minis: [], lines: [], scripts: [] });
+    expect(fire(lantern, { ...burning, self: hero() })).toEqual({ minis: [], lines: [], scripts: [], plays: [] });
     const end = fire(lantern, { on: 'turn.end', id: 'te:9:h', self: hero({ cn: ['guarded', 'prone'] }) });
     expect(end.minis[0].v.cn).toEqual(['prone']);
     expect(fire(lantern, { on: 'turn.end', id: 'te:9:h', self: hero({ cn: ['prone'] }) }).minis).toEqual([]);
@@ -576,7 +584,7 @@ describe('triggers', () => {
     const striker = { id: 's', name: 'Rook', v: mini({ sv: { body: 3, fight: 2 } }) }, foe = { id: 'f', name: 'Brute', v: mini({ sv: { body: 4 } }) };
     const ev = (total: number): GameEvent => ({ on: 'roll', id: `r:${total}`, self: striker, target: foe, roll: { id: 'strike', total, nat: 6, ones: 0, vs: 2 } });
     expect(derive(six, foe.v).num.get('guard')).toBe(2);
-    expect(fire(six, ev(1))).toEqual({ minis: [], lines: [], scripts: [] });
+    expect(fire(six, ev(1))).toEqual({ minis: [], lines: [], scripts: [], plays: [] });
     const hit = fire(six, ev(4));
     expect(hit.lines).toEqual(['Brute is wounded.']);
     expect(derive(six, hit.minis[0].v).num.get('wounds')).toBe(2);

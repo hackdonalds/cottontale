@@ -99,6 +99,7 @@ export function tableSearch(ctx: Ctx, prep: () => Prep | undefined, dock: (slot:
     add('Setting', 'set:sound', 'Sound', s.sound.enabled ? 'sound' : 'mute', () => s.setSound(!s.sound.enabled), { keywords: ['mute', 'audio', 'volume', 'music', 'noise', 'quiet'], ...toggle(s.sound.enabled), ...own() });
     add('Setting', 'set:buzz', 'Vibration', 'buzz', () => { setHaptics(!hapticsOn()); buzz(20); }, { keywords: ['haptics', 'buzz', 'rumble'], ...toggle(hapticsOn()), ...own(canBuzz()) });
     add('Setting', 'set:ambient', 'Ambient motion', 'tree', () => s.setLocal('ambient', !s.local.ambient), { keywords: ['animation', 'reduce motion', 'sway', 'wind', 'battery'], ...toggle(s.local.ambient), ...own() });
+    add('Setting', 'set:tier', `Performance: ${s.local.tier === 'fast' ? 'Fast' : 'Performant'}`, 'spark', () => s.setTier(s.local.tier === 'fast' ? 'performant' : 'fast'), { keywords: ['fast', 'performant', 'quality', 'graphics', 'slow', 'lag', 'battery', 'shadows', 'resolution', 'idle animation', 'detail'], ...toggle(s.local.tier === 'performant'), ...own() });
     add('Setting', 'set:follow', 'Follow turns', 'next', () => s.setLocal('follow', !s.local.follow), { keywords: ['camera', 'fight', 'whose turn'], ...toggle(s.local.follow), ...own() });
     add('Setting', 'set:shake', 'Shake to roll', 'buzz', () => s.dice.setShake(!s.dice.shake), { keywords: ['dice', 'throw', 'motion sensor'], ...toggle(s.dice.shake), ...own(s.dice.canShake()) });
 

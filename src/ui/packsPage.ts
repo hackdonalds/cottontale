@@ -1,13 +1,14 @@
 // Prep → Packs: the table's own packs (packs.ts). Each with its pieces as pictures, what it
 // weighs against the table's budget, and the three things one does to a pack: rename it, take
 // a piece out, take all of it away. Anything that removes asks first, in the page itself.
-import { HARD_BYTES, SOFT_BYTES, budget, listPacks, onPacks, packThumbUrl, removePack, removePiece, renamePack, tableSize, type PackInfo, type PieceInfo } from '../packs';
+import { HARD_BYTES, SOFT_BYTES, budget, editPiece, listPacks, onPacks, packThumbUrl, removePack, removePiece, renamePack, tableSize, type PackInfo, type PieceInfo } from '../packs';
+import { VERBS, parseAnim, type Anim, type Verb } from '../moves';
 import { BOARD_TRIS, boardTriangles } from '../model';
 import { bytesText } from '../pixels';
 import { registerPrepPage, type PrepCtx } from './prep';
 
 /** What the page is in the middle of. Kept here, not in the page: Prep may draw it again at any time. */
-const ui = { rename: '', text: '', drop: '', piece: '', dropPiece: false, note: '' };
+const ui = { rename: '', text: '', drop: '', piece: '', dropPiece: false, note: '', moves: false };
 let off: (() => void) | null = null;
 
 const ico = (id: string) => `<svg><use href="#i-${id}"/></svg>`;
@@ -137,10 +138,36 @@ function pack(p: PackInfo, full: boolean, redraw: () => void): HTMLElement {
       d.setAttribute('role', 'alertdialog');
       d.querySelector('small')!.textContent = 'Remove it for everyone? Copies on the boards stay as grey stand-ins.';
       d.append(button('pkKeep', 'Keep it', () => { ui.dropPiece = false; redraw(); }), button('danger pkYes', `${ico('trash')}Remove`, () => act(() => removePiece(p.ns, sel.group, sel.name))));
-    } else if (full) d.append(button('pkDropPiece', `${ico('trash')}Remove this piece`, () => { ui.dropPiece = true; redraw(); }));
+    } else if (full) {
+      const anim = sel.group === 'minis' ? parseAnim(sel.entry.anim) : null;
+      if (anim) d.append(button(`pkMoves${ui.moves ? ' on' : ''}`, `${ico('play')}Moves`, () => { ui.moves = !ui.moves; redraw(); }));
+      d.append(button('pkDropPiece', `${ico('trash')}Remove this piece`, () => { ui.dropPiece = true; redraw(); }));
+      if (anim && ui.moves) d.append(movesEditor(anim, (next) => act(() => editPiece(p.ns, sel.group, sel.name, { anim: next }))));
+    }
     s.append(d);
   }
   return s;
+}
+
+const VERB_NAME: Record<Verb, string> = { idle: 'While it waits', walk: 'On its way', die: 'Knocked down', attack: 'Attack', hurt: 'Hurt', cheer: 'Cheer', wave: 'Wave', think: 'Think', love: 'Love', sleep: 'Sleep' };
+
+/** A figure's moves, changed after it was imported: which clip plays each verb, and the names of its own moves (blank: left out). */
+function movesEditor(anim: Anim, save: (next: Anim) => void): HTMLElement {
+  const box = document.createElement('div');
+  box.className = 'pkMovesEd';
+  const esc = (t: string) => t.replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`);
+  const used = new Set(Object.values(anim.v)), named = new Map(anim.own);
+  const opts = (sel: number | undefined) => [`<option value="-1"${sel === undefined ? ' selected' : ''}>The app's own movement</option>`, ...anim.clips.map((c, i) => `<option value="${i}"${sel === i ? ' selected' : ''}>${esc(c || `Clip ${i + 1}`)}</option>`)].join('');
+  box.innerHTML = VERBS.map((v) => `<label>${VERB_NAME[v]}<select data-verb="${v}">${opts(anim.v[v])}</select></label>`).join('')
+    + anim.clips.map((c, i) => (used.has(i) ? '' : `<label>${esc(c || `Clip ${i + 1}`)}<input data-own="${i}" maxlength="24" placeholder="Left out" value="${esc(named.get(i) ?? '')}" /></label>`)).join('');
+  const read = (): Anim => {
+    const v: Anim['v'] = {}, own: Anim['own'] = [];
+    for (const sel of box.querySelectorAll<HTMLSelectElement>('[data-verb]')) { const i = Number(sel.value); if (i >= 0 && !Object.values(v).includes(i)) v[sel.dataset.verb as Verb] = i; }
+    for (const inp of box.querySelectorAll<HTMLInputElement>('[data-own]')) { const i = Number(inp.dataset.own), n = inp.value.trim(); if (n && !Object.values(v).includes(i)) own.push([i, n]); }
+    return { clips: anim.clips, v, own };
+  };
+  for (const el of box.querySelectorAll<HTMLSelectElement | HTMLInputElement>('select, input')) el.onchange = () => save(read());
+  return box;
 }
 
 export function registerPacksPage(): void {

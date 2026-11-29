@@ -230,9 +230,11 @@ export function miniMoreSheet({ s, drawer, notice }: Ctx): DrawerOpts {
         gm && btn('Delete', () => { s.removeSel(); drawer.close(); notice.say('Removed. Undo brings it back.'); }, { icon: 'trash' }),
       ));
       body.append(h('div', { class: 'swatches' }, ...PLAYER_COLORS.map((c) => h('button', { type: 'button', class: c === v.c ? 'on' : '', style: `--c:${c}`, 'aria-label': `Colour ${c}`, onclick: () => s.patch({ c }) }))));
-      body.append(h('p', { class: 'hint', text: 'Emote, shoot (then tap a target) or shove (then tap which way)' }));
+      body.append(h('p', { class: 'hint', text: s.board.movesOf(s.board.selected).length ? 'Emote, play one of its moves, shoot (then tap a target) or shove (then tap which way)' : 'Emote, shoot (then tap a target) or shove (then tap which way)' }));
       body.append(h('div', { class: 'chips' },
         ...Object.entries(EMOTES).map(([kind, icon]) => btn(icon, () => s.emote(kind), { title: kind, cls: 'chip' })),
+        // What this figure's own model can do besides (its moves, by name): anyone who may emote with it may play them.
+        ...s.board.movesOf(s.board.selected).map((name) => btn(name, () => s.emote(name), { title: `Play “${name}”`, cls: 'chip' })),
         ...Object.entries(SHOTS).map(([kind, k]) => btn(k.icon, () => { s.aim(kind); drawer.close(); }, { title: k.name, cls: 'chip' })),
         btn('💨', () => { if (s.board.aimShove(s.board.selected)) { drawer.close(); notice.say('Tap which way to shove.'); } }, { title: 'Shove', cls: 'chip' }),
       ));

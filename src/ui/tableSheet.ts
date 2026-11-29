@@ -84,6 +84,14 @@ export function tableSheet(ctx: Ctx, prep: () => Prep | undefined, dock: (slot: 
         btn(`Ambient motion: ${s.local.ambient ? 'on' : 'off'}`, () => s.setLocal('ambient', !s.local.ambient), { icon: 'tree', on: s.local.ambient }),
         btn(`Follow turns: ${s.local.follow ? 'on' : 'off'}`, () => s.setLocal('follow', !s.local.follow), { icon: 'next', on: s.local.follow }),
       ));
+      // Two tiers of detail (board.ts, Tier): what this phone draws, and what it lets go of to keep up.
+      const fast = s.local.tier === 'fast', tier = (t: 'fast' | 'performant') => { s.setTier(t); drawer.redraw(); };
+      body.append(h('div', { class: 'chips', role: 'group', 'aria-label': 'Performance' },
+        btn('Performant', () => tier('performant'), { icon: 'spark', on: !fast, title: 'The finished look, soft shadows, full resolution, figures that idle' }),
+        btn('Fast', () => tier('fast'), { icon: 'next', on: fast, title: 'Plain picture, lower resolution, hard shadows, figures hold still between moves' }),
+      ), h('p', { class: 'hint', text: fast
+        ? 'Fast: a plain picture at a lower resolution, hard-edged shadows, slower water, and figures that hold still between their moves. For phones that run hot or slow.'
+        : 'Performant: the finished look, soft shadows, full resolution, and figures that idle while they wait. Switch to Fast if the table stutters.' }));
       // The whole table
       const file = h('input', { type: 'file', accept: 'application/json', hidden: true, onchange: () => { const f = file.files?.[0]; if (f) void f.text().then((t) => { if (s.importTable(t)) notice.say('Table loaded.'); }); file.value = ''; } });
       const save = () => { const a = document.createElement('a'); a.href = URL.createObjectURL(s.exportTable()); a.download = 'cottontale-table.json'; a.click(); URL.revokeObjectURL(a.href); };

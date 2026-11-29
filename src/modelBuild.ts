@@ -12,23 +12,31 @@
 import * as THREE from 'three';
 import { GLB_MIME, GlbReader, ModelError, inspect, splitGlb } from './glb';
 import { BASE_LIFT, budgetOf, fitScale, type ModelFields } from './model';
+import { MAX_CLIPS, parseAnim, type Anim } from './moves';
 import type { Built, Entry, Group } from './packs';
+import { MAX_JOINTS } from './rigIngest';
+import { RigPlayer } from './rig';
 
 /** A model as stored: its longest side one unit, standing on y = 0 around the origin. */
 export interface Decoded {
   pos: Float32Array; nrm: Float32Array; col: Uint8Array; uv: Uint16Array | null; index: Uint16Array | Uint32Array;
   texture: THREE.Texture | null; rough: number; tris: number;
+  /** A figure that moves: its scene (to be copied for each figure, bones and all) and its clips. Then the arrays above are empty. */
+  rig?: { scene: THREE.Object3D; clips: THREE.AnimationClip[]; mesh: THREE.SkinnedMesh; box: THREE.Box3 };
 }
 
 /** The material of every imported model that has no texture: colours in the vertices, as the built-in pieces have. */
 export const PLAIN = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.82 });
 const OURS = new Set(['EXT_meshopt_compression', 'KHR_mesh_quantization', 'EXT_texture_webp']);
 
-/** Is this a file our importer could have written, for this budget? Throws if not. */
-export function checkStored(bytes: Uint8Array, set: boolean): void {
-  const budget = budgetOf(set), { json, bin } = splitGlb(bytes), seen = inspect(json, budget.tris), no = () => { throw new ModelError('not a model this table takes'); };
-  if (seen.instances.length !== 1 || seen.parts !== 1 || seen.animated || seen.skipped) no();
-  for (const k of ['cameras', 'animations', 'skins']) if (Array.isArray(json[k]) && json[k].length) no();
+/** Is this a file our importer could have written, for this budget (a figure that moves: `rigged`)? Throws if not. */
+export function checkStored(bytes: Uint8Array, set: boolean, rigged = false): void {
+  const budget = budgetOf(set, rigged), { json, bin } = splitGlb(bytes), seen = inspect(json, budget.tris), no = () => { throw new ModelError('not a model this table takes'); };
+  if (bytes.length > budget.bytes) no();
+  if (seen.instances.length !== 1 || seen.parts !== 1 || seen.skipped || (seen.animated && !rigged)) no();
+  if (Array.isArray(json.cameras) && json.cameras.length) no();
+  if (rigged) checkRig(json, seen.instances[0].node);
+  else for (const k of ['animations', 'skins']) if (Array.isArray(json[k]) && json[k].length) no();
   for (const ext of [...(Array.isArray(json.extensionsUsed) ? json.extensionsUsed : []), ...(Array.isArray(json.extensionsRequired) ? json.extensionsRequired : [])]) if (!OURS.has(ext)) no();
   const prim = json.meshes[seen.instances[0].mesh].primitives.find((p: { mode?: number }) => (p.mode ?? 4) === 4);
   const points = json.accessors[prim.attributes.POSITION]?.count;
@@ -41,7 +49,24 @@ export function checkStored(bytes: Uint8Array, set: boolean): void {
   }
 }
 
-let loader: Promise<{ parse(data: ArrayBuffer): Promise<{ scene: THREE.Object3D }> }> | undefined;
+/** The skeleton and clips of a moving figure: one skin of at most MAX_JOINTS, at most MAX_CLIPS clips that move only joints. */
+function checkRig(json: Record<string, any>, meshNode: number): void { // eslint-disable-line @typescript-eslint/no-explicit-any
+  const no = () => { throw new ModelError('not a model this table takes'); }, nodes: unknown[] = Array.isArray(json.nodes) ? json.nodes : [];
+  const skins = Array.isArray(json.skins) ? json.skins : [], anims = Array.isArray(json.animations) ? json.animations : [];
+  if (skins.length !== 1 || anims.length > MAX_CLIPS || nodes.length > 1 + MAX_JOINTS * 2) no();
+  const joints: unknown[] = Array.isArray(skins[0]?.joints) ? skins[0].joints : [];
+  if (!joints.length || joints.length > MAX_JOINTS || (json.nodes[meshNode] as { skin?: unknown }).skin !== 0) no();
+  const valid = new Set<number>();
+  for (const j of joints) { if (typeof j !== 'number' || !Number.isInteger(j) || j <= 0 || j >= nodes.length || valid.has(j)) no(); valid.add(j as number); }
+  for (const a of anims) {
+    const samplers: unknown[] = Array.isArray(a?.samplers) ? a.samplers : [];
+    for (const c of Array.isArray(a?.channels) ? a.channels : []) {
+      if (!valid.has(c?.target?.node) || !['translation', 'rotation', 'scale'].includes(c?.target?.path) || !(typeof c.sampler === 'number' && c.sampler >= 0 && c.sampler < samplers.length)) no();
+    }
+  }
+}
+
+let loader: Promise<{ parse(data: ArrayBuffer): Promise<{ scene: THREE.Object3D; animations: THREE.AnimationClip[] }> }> | undefined;
 function gltf(): NonNullable<typeof loader> {
   // The same loader and decoder the kit's packs come through (kit.ts), with a manager that follows nothing but what is in the file.
   return (loader ??= Promise.all([import('three/examples/jsm/loaders/GLTFLoader.js'), import('three/examples/jsm/libs/meshopt_decoder.module.js')]).then(([{ GLTFLoader }, { MeshoptDecoder }]) => {
@@ -53,10 +78,11 @@ function gltf(): NonNullable<typeof loader> {
 }
 
 /** Unpack a stored model (after checking it). */
-export async function decodeModel(bytes: Uint8Array, set: boolean): Promise<Decoded> {
-  checkStored(bytes, set);
-  const { scene } = await (await gltf()).parse(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer);
+export async function decodeModel(bytes: Uint8Array, set: boolean, rigged = false): Promise<Decoded> {
+  checkStored(bytes, set, rigged);
+  const { scene, animations } = await (await gltf()).parse(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer);
   scene.updateMatrixWorld(true);
+  if (rigged) return decodeRig(scene, animations, set);
   let mesh: THREE.Mesh | undefined;
   scene.traverse((o) => { if ((o as THREE.Mesh).isMesh) mesh ??= o as THREE.Mesh; });
   const g = mesh?.geometry, P = g?.getAttribute('position'), I = g?.index;
@@ -77,6 +103,62 @@ export async function decodeModel(bytes: Uint8Array, set: boolean): Promise<Deco
   g.dispose();
   mat.dispose();
   return { pos, nrm, col, uv, index, texture, rough, tris: index.length / 3 };
+}
+
+function decodeRig(scene: THREE.Object3D, clips: THREE.AnimationClip[], set: boolean): Decoded {
+  let mesh: THREE.SkinnedMesh | undefined;
+  scene.traverse((o) => { if ((o as THREE.SkinnedMesh).isSkinnedMesh) mesh ??= o as THREE.SkinnedMesh; });
+  const g = mesh?.geometry, I = g?.index;
+  if (!mesh || !g || !I || I.count / 3 > budgetOf(set, true).tris) throw new ModelError('not a model this table takes');
+  const mat = mesh.material as THREE.MeshStandardMaterial, texture = mat.map ?? null;
+  if (texture) texture.anisotropy = 4;
+  const rough = Math.min(1, Math.max(0.3, mat.roughness ?? 0.82));
+  // Every copy is drawn with the material models share (or this one's own, for a picture), never the loader's.
+  mesh.material = texture ? new THREE.MeshStandardMaterial({ map: texture, vertexColors: true, roughness: rough }) : PLAIN;
+  mat.dispose();
+  mesh.castShadow = mesh.receiveShadow = true;
+  mesh.frustumCulled = false; // its limbs reach past the box it was stored in
+  mesh.skeleton.update();
+  mesh.computeBoundingBox();
+  const box = mesh.boundingBox!.clone();
+  const none = new Float32Array(0);
+  return { pos: none, nrm: none, col: new Uint8Array(0), uv: null, index: new Uint16Array(0), texture, rough, tris: I.count / 3, rig: { scene, clips: clips.filter((c) => c.duration >= 0), mesh, box } };
+}
+
+/** How a moving figure's copy is stood up, turned and sized, as `shape` does for a still one. */
+export function placeRig(d: NonNullable<Decoded['rig']>, f: { h: number; cells: number; yaw?: number; up?: boolean }, group: Group): { matrix: THREE.Matrix4; height: number; size: [number, number, number] } {
+  const turn = new THREE.Quaternion().setFromEuler(new THREE.Euler(f.up ? -Math.PI / 2 : 0, ((f.yaw ?? 0) & 3) * (Math.PI / 2), 0, 'YXZ'));
+  const box = d.box.clone().applyMatrix4(new THREE.Matrix4().makeRotationFromQuaternion(turn)), size = box.getSize(new THREE.Vector3());
+  const s = fitScale([size.x, size.y, size.z], f.h, f.cells), lift = group === 'minis' ? BASE_LIFT : 0, even = group === 'props' && f.cells % 2 === 0 ? 0.5 : 0;
+  const at = new THREE.Vector3(even - ((box.min.x + box.max.x) / 2) * s, lift - box.min.y * s, even - ((box.min.z + box.max.z) / 2) * s);
+  return { matrix: new THREE.Matrix4().compose(at, turn, new THREE.Vector3(s, s, s)), height: size.y * s + lift, size: [size.x * s, size.y * s, size.z * s] };
+}
+
+/** One copy of a moving figure: its own bones, the model's geometry and material, and the player of its clips. */
+export function copyRig(d: NonNullable<Decoded['rig']>, place: THREE.Matrix4, anim: Anim, source: unknown): RigPlayer {
+  const copy = cloneSkinned(d.scene), root = new THREE.Group();
+  place.decompose(root.position, root.quaternion, root.scale);
+  root.add(copy);
+  const player = new RigPlayer(root, d.clips, anim, source);
+  root.userData.rig = player;
+  return player;
+}
+
+/** A copy of a skinned scene sharing geometry and material, with bones of its own (SkeletonUtils.clone, without the rest of it). */
+function cloneSkinned(source: THREE.Object3D): THREE.Object3D {
+  const map = new Map<THREE.Object3D, THREE.Object3D>(), copy = source.clone();
+  const walk = (a: THREE.Object3D, b: THREE.Object3D) => { map.set(a, b); a.children.forEach((c, i) => walk(c, b.children[i])); };
+  walk(source, copy);
+  source.traverse((o) => {
+    const s = o as THREE.SkinnedMesh;
+    if (!s.isSkinnedMesh) return;
+    const c = map.get(s) as THREE.SkinnedMesh;
+    c.skeleton = s.skeleton.clone();
+    c.bindMatrix.copy(s.bindMatrix);
+    c.skeleton.bones = s.skeleton.bones.map((b) => map.get(b) as THREE.Bone);
+    c.bind(c.skeleton, c.bindMatrix);
+  });
+  return copy;
 }
 
 /**
@@ -119,7 +201,19 @@ export function materialOf(d: Decoded): THREE.MeshStandardMaterial {
 
 export async function buildModel(entry: Entry, bytes: Uint8Array, group: Group): Promise<Built> {
   if (entry.ref.m !== GLB_MIME) throw new ModelError('not a model');
-  const f = entry as unknown as ModelFields, d = await decodeModel(bytes, f.set === true);
+  const f = entry as unknown as ModelFields, anim = group === 'minis' ? parseAnim(f.anim) : null, d = await decodeModel(bytes, f.set === true, !!anim);
+  if (d.rig && anim) {
+    const rig = d.rig, place = placeRig(rig, f, group), source = {};
+    return {
+      mini: { name: entry.name, icon: entry.icon ?? '🗿', height: place.height, anim, rig: () => copyRig(rig, place.matrix, anim, source).root },
+      dispose() {
+        rig.mesh.geometry.dispose();
+        if (rig.mesh.material !== PLAIN) (rig.mesh.material as THREE.Material).dispose();
+        d.texture?.dispose();
+        (d.texture?.image as ImageBitmap | undefined)?.close?.();
+      },
+    };
+  }
   const { geometry, height } = shape(d, f, group), material = materialOf(d);
   geometry.userData.model = { tris: d.tris, textured: !!d.texture };
   const def = { name: entry.name, icon: entry.icon ?? '🗿', mesh: { geometry, material } };

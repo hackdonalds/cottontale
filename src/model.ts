@@ -15,17 +15,20 @@
 //   tex    it has a texture (else its colours are in its vertices, and it shares ONE material
 //          with every other imported model)
 //   pic    a small picture of it for the library (any kind may have one, see packs.ts)
+//   anim   a figure that moves: the names of its clips, which plays which verb, and its own
+//          moves (moves.ts). Its file then keeps one skin and those clips (2.5 MB at most)
 //
 // This file is all the app loads up front. Reading the file (modelBuild.ts, with the same lazy
 // GLTFLoader and Meshopt decoder the kit uses) comes with the first model drawn; making one
 // (ui/modelPage.ts, ingest.worker.ts) with the first one imported.
-import { GLB_MIME, PIECE, SET, type ModelBudget } from './modelBudget';
+import { GLB_MIME, PIECE, RIGGED, SET, type ModelBudget } from './modelBudget';
+import { parseAnim, type Anim } from './moves';
 import { listPacks, registerPieceKind } from './packs';
 import type { Store } from './store';
 
-export interface ModelFields { h: number; cells: number; tris: number; set?: true; yaw?: number; up?: true; tex?: true }
+export interface ModelFields { h: number; cells: number; tris: number; set?: true; yaw?: number; up?: true; tex?: true; /** A figure that moves: its clips and what plays when (moves.ts). */ anim?: Anim }
 
-export const budgetOf = (set: unknown): ModelBudget => (set === true ? SET : PIECE);
+export const budgetOf = (set: unknown, rigged = false): ModelBudget => (set === true ? SET : rigged ? RIGGED : PIECE);
 /** How far a figure's model is lifted: onto the top of its base (see BASE in board.ts). */
 export const BASE_LIFT = 0.08;
 /** Imported triangles on one board past which the Packs page says so. */
@@ -40,7 +43,8 @@ export function parseModel(raw: unknown): ModelFields | null {
   if (typeof h !== 'number' || !(h >= 0.3 && h <= 4)) return null;
   if (!int(cells, 1, 4) || !int(tris, 1, budgetOf(set).tris) || !int(yaw, 0, 3)) return null;
   if ((r.ref as { m?: unknown } | undefined)?.m !== GLB_MIME) return null;
-  return { h: Math.round(h * 100) / 100, cells, tris, ...(set ? { set } : {}), ...(yaw ? { yaw } : {}), ...(r.up === true ? { up: true } : {}), ...(r.tex === true ? { tex: true } : {}) };
+  const anim = set ? null : parseAnim(r.anim);
+  return { h: Math.round(h * 100) / 100, cells, tris, ...(set ? { set } : {}), ...(yaw ? { yaw } : {}), ...(r.up === true ? { up: true } : {}), ...(r.tex === true ? { tex: true } : {}), ...(anim ? { anim } : {}) };
 }
 
 /**
@@ -74,7 +78,7 @@ export function boardTriangles(store: Pick<Store, 'keys' | 'get'>): number {
 }
 
 registerPieceKind('model', {
-  budget: (f) => budgetOf((f as ModelFields).set).bytes,
+  budget: (f) => budgetOf((f as ModelFields).set, !!(f as ModelFields).anim).bytes,
   parse: parseModel,
   build: async (entry, bytes, ctx) => (await import('./modelBuild')).buildModel(entry, bytes, ctx.group),
 });

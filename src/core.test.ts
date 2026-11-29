@@ -627,7 +627,7 @@ describe('library', () => {
     expect(a.geometry === mesh.geometry && b.geometry === mesh.geometry && a.material === mesh.material).toBe(true);
     const [c, d] = [makeProp('ada:lamp'), makeProp('ada:lamp')].map((g) => g.children[0] as THREE.Mesh);
     expect(c.geometry === d.geometry && c.material === d.material && !makeProp('ada:lamp').userData.pending).toBe(true);
-    expect(makeMini('ada:robot')[0].geometry).toBe(mesh.geometry);
+    expect((makeMini('ada:robot')[0] as THREE.Mesh).geometry).toBe(mesh.geometry);
     // The same namespace again replaces what it held; other namespaces are their own.
     registerPack('ada', { props: { lamp: { name: 'Lamp 2', icon: '💡', mesh } } });
     registerPack('Not A Namespace', { props: { lamp: { name: 'x', icon: 'x', mesh } } });
@@ -648,7 +648,7 @@ describe('library', () => {
     expect(a.userData.pending && b.userData.pending).toBe(true);
     const [m, n] = [a.children[0], b.children[0]] as THREE.Mesh[];
     expect(m.geometry === n.geometry && m.material === n.material).toBe(true);
-    const [x, y] = [makeMini('ada:gone')[0], makeMini('__proto__')[0]];
+    const [x, y] = [makeMini('ada:gone')[0], makeMini('__proto__')[0]] as THREE.Mesh[];
     expect(x.geometry === y.geometry && x.material === m.material).toBe(true);
     expect(makeProp('tree').userData.pending).toBeUndefined();
   });

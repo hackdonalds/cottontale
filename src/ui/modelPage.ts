@@ -4,7 +4,9 @@
 //
 //   choose a file → working (the steps are named as they run; Cancel ends the worker)
 //                 → preview (the processed model, turning; what it is, how tall, which way it
-//                   faces, stood up or not, its name and shelf) → saved, with where it was stored.
+//                   faces, stood up or not, its name and shelf; a figure that moves, its moves:
+//                   which clip plays which verb, as guessed from their names, and which other
+//                   clips are moves of its own) → saved, with where it was stored.
 //
 // Everything heavy happens in a worker that lives for one import (ingest.worker.ts). What is
 // previewed is the processed file, read back the way every other device will read it
@@ -16,7 +18,9 @@ import type { BlobRef, ServerOutcome } from '../blob';
 import { GLB_MIME, INPUT_BYTES, PIECE, SET } from '../glb';
 import type { IngestStats } from '../ingest';
 import { cellsFor, turned } from '../model';
-import { decodeModel, materialOf, shape, type Decoded } from '../modelBuild';
+import { copyRig, decodeModel, materialOf, placeRig, shape, type Decoded } from '../modelBuild';
+import { VERBS, cleanName, isPose, matchClips, type Anim, type Verb } from '../moves';
+import type { RigPlayer } from '../rig';
 import { HARD_BYTES, PIC_BYTES, addPiece, listPacks, ownNs, pieceKey, storedText, tableSize, type Entry } from '../packs';
 import { bytesText } from '../pixels';
 import type { PrepCtx } from './prep';
@@ -38,12 +42,15 @@ const m = {
   file: null as File | null,
   label: '',
   steps: [] as string[],
-  made: null as { glb: Uint8Array; stats: IngestStats; set: boolean } | null,
+  made: null as { glb: Uint8Array; stats: IngestStats; set: boolean; rig: boolean } | null,
+  /** A figure that moves: which clip plays each verb, and its other clips (named, or left out). */
+  moves: { v: {}, names: new Map(), off: new Set() } as { v: Partial<Record<Verb, number>>; names: Map<number, string>; off: Set<number> },
   decoded: null as Decoded | null,
   as: 'figure' as As,
   h: 0.9, sized: false,
   yaw: 0, up: false,
   name: '', shelf: '', note: '',
+  playing: -1,
   fail: { why: '', retry: '' as '' | 'save' | 'set' },
   pic: null as { bytes: Uint8Array; mime: string } | null,
 };
@@ -68,6 +75,7 @@ function stop(): void {
 function forget(): void {
   stop();
   view?.dispose();
+  m.decoded?.rig?.mesh.geometry.dispose();
   m.decoded?.texture?.dispose();
   (m.decoded?.texture?.image as ImageBitmap | undefined)?.close?.();
   Object.assign(m, { step: 'idle', file: null, made: null, decoded: null, steps: [], note: '', pic: null, yaw: 0, up: false, sized: false });
@@ -88,8 +96,8 @@ export function startModel(file: File, h: ModelHost): void {
   process(false);
 }
 
-/** Run the file through the worker, for the budget of a piece or of a set piece. */
-function process(set: boolean): void {
+/** Run the file through the worker, for the budget of a piece or of a set piece; a figure keeps what moves it (`rig`). */
+function process(set: boolean, rig = !set && m.as === 'figure'): void {
   const file = m.file;
   if (!file) return go('idle');
   stop();
@@ -115,18 +123,23 @@ function process(set: boolean): void {
       stop();
       const glb = new Uint8Array(msg.glb!);
       // Read back exactly as the other players' devices will read it.
-      void decodeModel(glb, set).then((d) => {
+      const stats = msg.stats!, clips = stats.clips ?? [];
+      void decodeModel(glb, set, clips.length > 0).then((d) => {
         if (m.file !== file) { d.texture?.dispose(); return; }
+        m.decoded?.rig?.mesh.geometry.dispose();
         m.decoded?.texture?.dispose();
         m.decoded = d;
-        m.made = { glb, stats: msg.stats!, set };
+        m.made = { glb, stats, set, rig };
+        const guess = matchClips(clips);
+        m.moves = { v: guess.v, names: new Map(guess.own), off: new Set() };
+        m.playing = -1;
         if (set) m.as = 'set'; else if (m.as === 'set') m.as = 'thing';
         if (!m.sized) m.h = defaultHeight();
         go('preview');
       }, () => failed('The processed model could not be read back. Nothing was saved.'));
     }
   };
-  w.postMessage({ file, set });
+  w.postMessage({ file, set, rig });
 }
 
 function drawSteps(list: Element): void {
@@ -148,6 +161,8 @@ class View {
   spin = new THREE.Group();
   floor = new THREE.Group();
   mesh: THREE.Mesh | null = null;
+  /** A figure that moves: the copy playing in the preview. */
+  player: RigPlayer | null = null;
   material: THREE.Material;
   private raf = 0; private last = 0; private w = 0; private h = 0; private dirty = true; private gone = false;
   private still = matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -160,7 +175,7 @@ class View {
     const sun = new THREE.DirectionalLight('#fff', 2.4);
     sun.position.set(2.5, 5, 3.5);
     this.scene.add(new THREE.HemisphereLight('#fff', '#6b5a4c', 1.5), sun, this.spin, this.floor);
-    this.material = materialOf(d);
+    this.material = d.rig ? (d.rig.mesh.material as THREE.Material) : materialOf(d);
     const tick = (t: number) => {
       if (this.gone) return;
       if (!canvas.isConnected) { this.dispose(); return; } // the page went: give the context back
@@ -173,7 +188,9 @@ class View {
         this.renderer.setSize(this.w, this.h, false);
         this.dirty = true;
       }
-      if (!this.still) { this.spin.rotation.y += Math.min(0.1, (t - this.last) / 1000) * 0.5; this.dirty = true; }
+      const dt = Math.min(0.1, (t - this.last) / 1000);
+      if (!this.still) { this.spin.rotation.y += dt * 0.5; this.dirty = true; }
+      if (this.player && (this.player.busy() || this.player.idles())) { this.player.update(dt); this.dirty = true; }
       this.last = t;
       if (!this.dirty || !this.w) return;
       this.dirty = false;
@@ -194,12 +211,27 @@ class View {
 
   /** Show the model as the entry would have it. */
   set(d: Decoded, as: As, f: { h: number; cells: number; yaw: number; up: boolean }): { height: number } {
-    const group = as === 'figure' ? 'minis' : 'props', made = shape(d, f, group), off = group === 'props' && f.cells % 2 === 0 ? -0.5 : 0;
+    const group = as === 'figure' ? 'minis' : 'props', off = group === 'props' && f.cells % 2 === 0 ? -0.5 : 0;
     this.mesh?.geometry.dispose();
+    this.mesh = null;
+    this.player?.dispose();
+    this.player = null;
     this.spin.clear();
-    this.mesh = new THREE.Mesh(made.geometry, this.material);
-    this.mesh.position.set(off, 0, off);
-    this.spin.add(this.mesh);
+    let made: { height: number; size: [number, number, number] };
+    if (d.rig) {
+      const place = placeRig(d.rig, f, group);
+      this.player = copyRig(d.rig, place.matrix, { clips: [], v: { idle: m.moves.v.idle ?? -1 }, own: [] }, null);
+      this.player.root.position.x += off; this.player.root.position.z += off;
+      this.spin.add(this.player.root);
+      made = place;
+      if (m.playing >= 0) this.player.playClip(m.playing);
+    } else {
+      const shaped = shape(d, f, group);
+      this.mesh = new THREE.Mesh(shaped.geometry, this.material);
+      this.mesh.position.set(off, 0, off);
+      this.spin.add(this.mesh);
+      made = shaped;
+    }
     // The cells it stands on, and a figure's base, to judge its size by.
     for (const o of this.floor.children) { (o as THREE.Mesh).geometry.dispose(); ((o as THREE.Mesh).material as THREE.Material).dispose(); }
     this.floor.clear();
@@ -217,14 +249,18 @@ class View {
     return { height: made.size[1] };
   }
 
+  /** Play one clip of a figure that moves, once (then back to its idle). */
+  play(clip: number): void { if (this.player?.playClip(clip)) this.dirty = true; }
+
   /** A small picture of the model for the library: three-quarter view, nothing behind it. */
   async snap(): Promise<{ bytes: Uint8Array; mime: string } | null> {
-    if (this.gone || !this.mesh) return null;
+    if (this.gone || (!this.mesh && !this.player)) return null;
     const turn = this.spin.rotation.y, dims = this.dims;
     try {
       this.floor.visible = false;
       this.spin.rotation.y = -0.6;
-      this.dims = [dims[0], Math.max(...this.mesh.geometry.boundingBox!.getSize(new THREE.Vector3()).toArray().filter((_, i) => i !== 1))];
+      const box = this.mesh ? this.mesh.geometry.boundingBox!.getSize(new THREE.Vector3()) : new THREE.Box3().setFromObject(this.spin).getSize(new THREE.Vector3());
+      this.dims = [dims[0], Math.max(box.x, box.z)];
       this.renderer.setPixelRatio(1);
       this.renderer.setSize(256, 256, false);
       this.frame(1);
@@ -254,8 +290,9 @@ class View {
     this.gone = true;
     cancelAnimationFrame(this.raf);
     this.mesh?.geometry.dispose();
+    this.player?.dispose();
     for (const o of this.floor.children) { (o as THREE.Mesh).geometry.dispose(); ((o as THREE.Mesh).material as THREE.Material).dispose(); }
-    if ((this.material as THREE.MeshStandardMaterial).map) this.material.dispose(); // (the plain one is every model's)
+    if ((this.material as THREE.MeshStandardMaterial).map && !this.player) this.material.dispose(); // (the plain one is every model's; a moving figure's is its model's)
     this.renderer.dispose();
     this.renderer.forceContextLoss(); // iOS keeps only a few contexts alive: hand this one back now, not at the next GC
     if (view === this) view = null;
@@ -318,6 +355,7 @@ function preview(box: HTMLElement, ctx: PrepCtx): void {
       <div class="impRow">
         <button id="mdTurn">${ico('turn')}Turn to face front</button><button id="mdUp" aria-pressed="false">${ico('up')}Stand it up</button>
       </div>
+      <div class="mdMoves" id="mdMoves"></div>
       <label>Name<input id="mdName" maxlength="32" autocomplete="off" enterkeyhint="done" placeholder="What is it called?" /></label>
       <label>Shelf<select id="mdShelf"></select></label>
       <p class="hint bad" id="mdNote" role="alert"></p>
@@ -342,6 +380,7 @@ function preview(box: HTMLElement, ctx: PrepCtx): void {
     q('mdSize').textContent = `${tall.toFixed(tall < 1 ? 2 : 1).replace(/\.?0+$/, '')} ${tall === 1 ? 'cell' : 'cells'} tall, on ${cells === 1 ? 'one cell' : `${cells} × ${cells} cells`}`;
     q<HTMLButtonElement>('mdLess').disabled = m.h <= 0.3;
     q<HTMLButtonElement>('mdMore').disabled = m.h >= 4 || (cells === 4 && tall < m.h - 0.01);
+    drawMoves(q('mdMoves'));
     q('mdUp').classList.toggle('on', m.up);
     q('mdUp').setAttribute('aria-pressed', String(m.up));
     const names = host!.shelves(m.as === 'figure' ? 'figure' : 'thing');
@@ -361,7 +400,9 @@ function preview(box: HTMLElement, ctx: PrepCtx): void {
       if (!m.sized) m.h = defaultHeight();
       // The other budget: the file is worked through again when that would change what comes out.
       const again = set ? !made.set && (s.trisOut < s.trisIn || s.notes.some((n) => /smaller/.test(n))) : made.set && (s.trisOut > PIECE.tris || s.bytesOut > PIECE.bytes || s.atlas > PIECE.atlas);
-      if (again) return process(set);
+      // A model that moves keeps its skeleton only as a figure: a thing stands still, and the other way round.
+      const moves = (s.clips?.length ?? 0) > 0 || s.animated, rig = !set && as === 'figure';
+      if (again || (moves && !set && made.rig !== rig)) return process(set, rig);
       sync();
     };
   }
@@ -403,6 +444,9 @@ async function save(ctx: PrepCtx): Promise<void> {
       name: label, icon: m.as === 'figure' ? '🗿' : set ? '🏛️' : '🏺', kind: 'model', ref, h: m.h, cells, tris: made.stats.trisOut,
       ...(made.set ? { set: true } : {}), ...(m.yaw ? { yaw: m.yaw } : {}), ...(m.up ? { up: true } : {}), ...(made.stats.atlas ? { tex: true } : {}), ...(pic ? { pic } : {}),
     };
+    const anim = animOf();
+    if (anim && m.as === 'figure') entry.anim = anim;
+    else if (anim) return failed('A model that moves is saved as a figure. Pick Figure, or Thing to have it stand still.', 'save');
     const own = host.packName(ctx), done = addPiece(ns, group, pieceKey(label, (k) => taken.has(k)), entry, { shelf: m.shelf, pack: own });
     if (!done.ok) return failed(done.reason, 'save');
     host.result({ name: label, ok: true, text: `${storedText(ref, outcomes)}. ${before(made.stats)}. Find it in Build → ${m.as === 'figure' ? 'Figures' : 'Things'}, on the shelf “${m.shelf || own}”.`, ...(done.id ? { piece: { group, id: done.id } } : {}) });
@@ -413,5 +457,52 @@ async function save(ctx: PrepCtx): Promise<void> {
   }
 }
 
+// ---- a figure's moves --------------------------------------------------------------------------------
+
+const VERB_LABEL: Record<Verb, string> = {
+  idle: 'While it waits', walk: 'On its way', die: 'Knocked down', attack: '⚔️ Attack', hurt: '💥 Hurt',
+  cheer: '🎉 Cheer', wave: '👋 Wave', think: '❓ Think', love: '❤️ Love', sleep: '💤 Sleep',
+};
+const esc = (t: string) => t.replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`);
+const clipsOf = () => m.made?.stats.clips ?? [];
+
+/** The moves as they will be stored (moves.ts `Anim`), or null for a model that does not move. */
+function animOf(): Anim | null {
+  const clips = clipsOf();
+  if (!clips.length) return null;
+  const used = new Set(Object.values(m.moves.v)), own: [number, string][] = [], taken = new Set<string>(VERBS);
+  clips.forEach((c, i) => {
+    if (used.has(i) || m.moves.off.has(i) || isPose(c.name) || own.length >= 12) return;
+    let name = (m.moves.names.get(i) ?? cleanName(c.name, `Move ${own.length + 1}`)).replace(/\s+/g, ' ').trim().slice(0, 24) || `Move ${own.length + 1}`;
+    for (let n = 2; taken.has(name.toLowerCase()); n++) name = `${name.slice(0, 21)} ${n}`;
+    taken.add(name.toLowerCase());
+    own.push([i, name]);
+  });
+  return { clips: clips.map((c) => c.name.slice(0, 64)), v: { ...m.moves.v }, own };
+}
+
+/** Which clip plays which verb, and the figure's own moves: each row plays its clip in the preview. */
+function drawMoves(box: HTMLElement): void {
+  const clips = clipsOf();
+  if (!clips.length || m.as !== 'figure') { box.innerHTML = ''; return; }
+  const used = new Set(Object.values(m.moves.v));
+  const opt = (sel: number | undefined) => [`<option value="-1"${sel === undefined ? ' selected' : ''}>The app's own movement</option>`,
+    ...clips.map((c, i) => `<option value="${i}"${sel === i ? ' selected' : ''}>${esc(c.name)} · ${c.dur}s</option>`)].join('');
+  const play = (i: number | undefined) => `<button class="mdPlay" data-play="${i ?? -1}" aria-label="Play it"${i === undefined ? ' disabled' : ''}>${ico('play')}</button>`;
+  const rows = VERBS.map((v) => `<div class="mdMove">${play(m.moves.v[v])}<label>${VERB_LABEL[v]}<select data-verb="${v}">${opt(m.moves.v[v])}</select></label></div>`);
+  const mine = clips.map((c, i) => [c, i] as const).filter(([c, i]) => !used.has(i) && !isPose(c.name));
+  box.innerHTML = `<h4>Moves</h4><p class="hint">Played for it at the table. Guessed from the clips' names: tap ${ico('play')} to see one, and change any that are wrong.</p>${rows.join('')}${
+    mine.length ? `<h4>Its own moves</h4><p class="hint">Anyone who may move this figure can play these from its emotes.</p>${mine.map(([c, i]) => `<div class="mdMove">${play(i)}<input data-own="${i}" maxlength="24" aria-label="Name of the move" value="${esc(m.moves.names.get(i) ?? cleanName(c.name, 'Move'))}"${m.moves.off.has(i) ? ' disabled' : ''} /><button data-keep="${i}" aria-pressed="${!m.moves.off.has(i)}" class="${m.moves.off.has(i) ? '' : 'on'}">${m.moves.off.has(i) ? 'Left out' : 'Kept'}</button></div>`).join('')}` : ''}`;
+  for (const b of box.querySelectorAll<HTMLButtonElement>('[data-play]')) b.onclick = () => { const i = Number(b.dataset.play); if (i >= 0) { m.playing = i; view?.play(i); } };
+  for (const sel of box.querySelectorAll<HTMLSelectElement>('[data-verb]')) sel.onchange = () => {
+    const v = sel.dataset.verb as Verb, i = Number(sel.value);
+    if (i < 0) delete m.moves.v[v];
+    else { for (const k of VERBS) if (m.moves.v[k] === i) delete m.moves.v[k]; m.moves.v[v] = i; m.playing = i; view?.play(i); }
+    drawMoves(box);
+  };
+  for (const inp of box.querySelectorAll<HTMLInputElement>('[data-own]')) inp.oninput = () => { m.moves.names.set(Number(inp.dataset.own), inp.value); };
+  for (const b of box.querySelectorAll<HTMLButtonElement>('[data-keep]')) b.onclick = () => { const i = Number(b.dataset.keep); if (m.moves.off.has(i)) m.moves.off.delete(i); else m.moves.off.add(i); drawMoves(box); };
+}
+
 /** For tests: where the flow is. */
-export const modelFlow = (): { step: string; steps: string[]; stats: IngestStats | null } => ({ step: m.step, steps: m.steps, stats: m.made?.stats ?? null });
+export const modelFlow = (): { step: string; steps: string[]; stats: IngestStats | null; anim: Anim | null } => ({ step: m.step, steps: m.steps, stats: m.made?.stats ?? null, anim: m.made ? animOf() : null });

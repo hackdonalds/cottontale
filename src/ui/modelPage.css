@@ -8,3 +8,14 @@
 .mdSteps li.done::before { content: '✓ '; }
 .impFlow #mdSize { font-size: 14px; }
 .impFlow #mdName { font-size: 16px; }
+/* A figure that moves: one row a verb or move, the clip's play button first (thumb side). */
+.mdMoves { display: flex; flex-direction: column; gap: 6px; }
+.mdMoves:empty { display: none; }
+.mdMoves h4 { margin: 6px 0 0; font-size: 14px; }
+.mdMoves .hint { margin: 0; }
+.mdMove { display: flex; align-items: center; gap: 8px; }
+.mdMove label { flex: 1; display: flex; flex-direction: column; gap: 2px; font-size: 13px; min-width: 0; }
+.mdMove select, .mdMove input { font-size: 16px; min-height: 44px; width: 100%; min-width: 0; }
+.mdMove input { flex: 1; }
+.mdMove .mdPlay { flex: none; min-width: 44px; min-height: 44px; padding: 0; display: grid; place-items: center; }
+.mdMove [data-keep] { flex: none; min-height: 44px; }

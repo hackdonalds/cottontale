@@ -90,7 +90,7 @@ export function registerPack(ns: string, pack: Pack): string[] {
       const id = pieceId(ns, name);
       // One id is one piece: a pack cannot have a block and a prop of the same name.
       if (!PIECE_ID.test(id) || taken.has(id) || !def || typeof def !== 'object') continue;
-      if (kind !== 'block' && typeof (def as PropDef).make !== 'function' && !(def as PropDef).mesh) continue;
+      if (kind !== 'block' && typeof (def as PropDef).make !== 'function' && !(def as PropDef).mesh && !(kind === 'mini' && typeof (def as MiniDef).rig === 'function')) continue;
       TABLES[kind][id] = def;
       taken.add(id);
       mine.ids.push([kind, id]);
