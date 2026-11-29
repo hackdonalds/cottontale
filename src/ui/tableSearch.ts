@@ -8,6 +8,7 @@ import type { Sky } from '../board';
 import { BLOCK_SHELVES, MINI_SHELVES, PROP_SHELVES } from '../catalog';
 import { buzz, canBuzz, hapticsOn, setHaptics } from '../haptics';
 import { atmo, setAtmo } from '../theme';
+import { WORLD_IDS, WORLD_LABELS, worldOf, type WorldId } from '../world';
 import { armKey, sceneSheet, type Ctx } from './buildSheets';
 import { searchCommands, type Command, type CommandGroup } from './commands';
 import { esc, h, ico } from './dom';
@@ -40,6 +41,7 @@ const PAGE_WORDS: Record<string, string[]> = {
   packs: ['pieces', 'own pieces', 'library', 'delete'],
   rules: ['system', 'game', 'character sheet', 'stats'],
 };
+const WORLD_ICON: Record<WorldId, string> = { hills: 'hill', mountains: 'hill', sea: 'map', dunes: 'sun', cave: 'cave', table: 'table' };
 const SKIES: [Sky, string, string][] = [['day', 'Day', 'sun'], ['dusk', 'Dusk', 'sun'], ['night', 'Night', 'moon']];
 
 export function tableSearch(ctx: Ctx, prep: () => Prep | undefined, dock: (slot: string) => void) {
@@ -87,6 +89,8 @@ export function tableSearch(ctx: Ctx, prep: () => Prep | undefined, dock: (slot:
     add('Action', 'act:reveal', 'Reveal all', 'sun', leaving(() => s.revealAll()), { keywords: ['fog', 'uncover', 'show everything', 'clear fog'], ...table(), ...(full && !fogged ? { available: false, hint: 'Nothing is hidden' } : {}) });
     add('Action', 'act:endFight', 'End fight', 'x', leaving(() => s.endFight()), { keywords: ['combat', 'initiative', 'stop', 'turn order', 'over'], ...table(), ...(full && !fighting ? { available: false, hint: 'No fight is on' } : {}) });
     const sky = atmo<Sky>(s.store, 'sky', 'day');
+    const world = worldOf(atmo(s.store, 'world', null), s.gameTheme()?.mood.world);
+    for (const id of WORLD_IDS) add('Action', `world:${id}`, `Around the table: ${WORLD_LABELS[id]}`, WORLD_ICON[id], leaving(() => setAtmo(s.store, 'world', id)), { keywords: ['world', 'horizon', 'landscape', 'surroundings', 'environment', 'backdrop', 'skybox'], on: id === world, ...table() });
     for (const [id, name, icon] of SKIES) add('Action', `sky:${id}`, `Sky: ${name}`, icon, leaving(() => setAtmo(s.store, 'sky', id)), { keywords: ['time of day', 'light', 'dark', 'weather'], on: id === sky, ...table() });
     add('Action', 'act:starter', 'Starter scene', 'tree', leaving(() => { s.starterScene(); notice.say('A cottage in a clearing. Undo takes it away.'); }), { keywords: ['example', 'demo', 'cottage', 'sample'], ...table() });
     add('Action', 'act:clear', 'Clear this board', 'trash', leaving(() => s.clearBoard()), { keywords: ['empty', 'wipe', 'delete everything', 'start over'], ...table(), ...(full ? { hint: 'Undo brings it back' } : {}) });

@@ -25,6 +25,7 @@ import { GRADE_DEFAULT } from '../look';
 import { onRegistry } from '../registry';
 import { SOUNDSCAPES } from '../sound';
 import type { Store } from '../store';
+import { WORLD_IDS, WORLD_LABELS, worldOf, type WorldId } from '../world';
 import { MAX_PIECES, atmo, moodEdits, parseTheme, setAtmo, themeLook, type GameTheme, type Known } from '../theme';
 import {
   BOUNDS, History, KIND, SHELVES, THEME_MAX, THEME_WARN, addPiece, captureTheme, copyTheme, forgetTheme, hexToHsl, hslToHex, isOwn, kB, movePiece, ownId,
@@ -158,6 +159,7 @@ export function initThemeEditor(host: ThemeHost): ThemeEditor {
   /** Show a theme on this device now, without waiting for the table. */
   function preview(t: GameTheme): void {
     const look = themeLook(t, t.mood.sky);
+    board.setWorld(worldOf(t.mood.world));
     board.setSky(t.mood.sky as Sky, look.light, look.fog);
     board.setGrade(look.grade);
     board.setDice(look.dice);
@@ -284,7 +286,7 @@ export function initThemeEditor(host: ThemeHost): ThemeEditor {
       const row = h('div', 'row tedActs');
       const fresh = button('New from this board’s look', () => {
         const base = tableTheme(), name = base ? `My ${base.name}`.slice(0, 32) : 'My theme';
-        const t = captureTheme({ sky: atmo(store, 'sky', 'day'), season: atmo(store, 'season', 'summer'), glow: atmo(store, 'glow', 1), amb: atmo(store, 'amb', 'off') }, base, ownId(host.me, base?.name ?? 'theme', taken()), name, known);
+        const t = captureTheme({ sky: atmo(store, 'sky', 'day'), season: atmo(store, 'season', 'summer'), glow: atmo(store, 'glow', 1), amb: atmo(store, 'amb', 'off'), world: atmo<string | null>(store, 'world', null) ?? undefined }, base, ownId(host.me, base?.name ?? 'theme', taken()), name, known);
         if (t) begin(t, 'about');
       }, 'grow');
       fresh.dataset.act = 'new';
@@ -534,6 +536,7 @@ export function initThemeEditor(host: ThemeHost): ThemeEditor {
     const sky = SKIES[t.mood.sky as Sky], light = t.mood.light ?? {}, fog = t.mood.fog, grade = t.mood.grade ?? {};
     el.append(
       choice('Sky', Object.entries(SKY_LABELS), t.mood.sky, (id) => apply(setMood(t, { sky: id as GameTheme['mood']['sky'] }, known)), 'sky'),
+      choice('Around the table', WORLD_IDS.map((w) => [w, WORLD_LABELS[w]] as const), worldOf(t.mood.world), (id) => apply(setMood(t, { world: id as WorldId }, known)), 'world'),
       choice('Season', SEASON_ORDER.map((s) => [s, cap(s)] as const), t.mood.season, (id) => apply(setMood(t, { season: id as GameTheme['mood']['season'] }, known)), 'season'),
       slider('Firelight', 'glow', t.mood.glow, (v) => apply(setMood(now(), { glow: v }, known), 'glow', false)),
     );

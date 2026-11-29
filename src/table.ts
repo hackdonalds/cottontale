@@ -50,3 +50,39 @@ export function tableTexture(px: number): THREE.CanvasTexture {
   tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
   return tex;
 }
+
+/**
+ * Open ground with the grid on it, for a table that stands in a world (see world.ts): the
+ * field's colour, mottled a little, with the grid pressed in lightly rather than scored.
+ * Its average is the colour itself, so it meets the land around the table without a seam.
+ */
+export function fieldTexture(px: number, colour: string): THREE.CanvasTexture {
+  const cv = document.createElement('canvas');
+  cv.width = cv.height = px;
+  const g = cv.getContext('2d')!;
+  let seed = 11;
+  const rnd = () => ((seed = (seed * 16807) % 2147483647) - 1) / 2147483646;
+  g.fillStyle = colour;
+  g.fillRect(0, 0, px, px);
+  // Soft patches, as many lighter as darker, wrapped round the tile's edges so it tiles.
+  for (let i = 0; i < 60; i++) {
+    const x = rnd() * px, y = rnd() * px, r = (0.05 + rnd() * 0.12) * px, light = i % 2 === 0;
+    for (const [ox, oy] of [[0, 0], [-px, 0], [px, 0], [0, -px], [0, px]]) {
+      const grad = g.createRadialGradient(x + ox, y + oy, 0, x + ox, y + oy, r);
+      grad.addColorStop(0, light ? 'rgba(255,255,240,.035)' : 'rgba(0,0,0,.035)');
+      grad.addColorStop(1, 'rgba(0,0,0,0)');
+      g.fillStyle = grad;
+      g.fillRect(x + ox - r, y + oy - r, r * 2, r * 2);
+    }
+  }
+  const cell = px / TABLE_SPAN, w = Math.max(1, px / 384);
+  for (let i = 0; i < TABLE_SPAN; i++) {
+    g.fillStyle = 'rgba(0,0,0,.16)';
+    g.fillRect(i * cell - w / 2, 0, w, px);
+    g.fillRect(0, i * cell - w / 2, px, w);
+  }
+  const tex = new THREE.CanvasTexture(cv);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+  return tex;
+}

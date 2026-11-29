@@ -516,11 +516,17 @@ await section('atmosphere', async () => {
   await chip('Night');
   const playing = await a.evaluate(() => window.__ct.sound.playing);
   assert(await ok(b, () => window.__ct.store.get('at:amb') === 'rain' && window.__ct.store.get('at:sky') === 'night') && ['rain', 'off'].includes(playing), `sky and soundscape, picked in the Menu, are shared (this device is playing: ${playing})`);
+  // The world around the table: one tap, shared, and drawn (land out to the horizon, under its own sky).
+  await chip('Coast');
+  assert(await ok(b, () => { const { store, board } = window.__ct; return store.get('at:world') === 'sea' && board.worldId === 'sea' && board.worldView.water.visible && board.worldView.land.visible; }),
+    'the world around the table, picked in the Menu, is shared and drawn');
+  await chip('Table');
+  assert(await ok(b, () => { const { board } = window.__ct; return board.worldId === 'table' && !board.worldView.land.visible && board.fieldSig === 'wood'; }), 'the plain table has no land around it, and its wood back');
   await closeDrawer(a);
   // A theme: one tap sets the whole mood for everyone and brings its pieces to the front of the library.
   const tapTheme = async (id) => { await openPage(a, A, 'Theme'); await a.click(`#prepBody .card[data-theme="${id}"]`); };
   await tapTheme('vampire');
-  assert(await ok(b, () => { const s = window.__ct.store; return s.get('at:theme')?.id === 'vampire' && s.get('at:sky') === 'night' && s.get('at:season') === 'winter' && s.get('at:amb') === 'crypt'; })
+  assert(await ok(b, () => { const s = window.__ct.store; return s.get('at:theme')?.id === 'vampire' && s.get('at:sky') === 'night' && s.get('at:season') === 'winter' && s.get('at:amb') === 'crypt' && s.get('at:world') === 'hills'; })
     && await ok(a, () => document.querySelector('#prepBody .card.on')?.dataset.theme === 'vampire'), 'picking a theme in Prep → Theme sets sky, season and soundscape for the board');
   await leavePrep(a);
   // The vampires' soundscape is a recipe the theme carries, not one of the app's: it is offered by its own name and played, on every device.

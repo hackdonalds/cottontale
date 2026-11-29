@@ -8,6 +8,7 @@
   "season": "winter",
   "glow": 1.75,
   "amb": "crypt",
+  "world": "hills",
   "light": {
    "bg": "#070a12",
    "sun": "#a9c4ff",
@@ -15,7 +16,8 @@
    "hemi": "#5f76b8",
    "hemiI": 0.36,
    "spill": 0.5,
-   "sheen": 0.1
+   "sheen": 0.1,
+   "top": "#04060d"
   },
   "fog": {
    "color": "#0b1020",

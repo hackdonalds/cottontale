@@ -94,8 +94,8 @@ export function setInfo(t: GameTheme, info: Partial<Pick<GameTheme, 'name' | 'ic
   return settle(t, { ...t, ...info }, known);
 }
 
-/** Sky, season, firelight, soundscape. */
-export function setMood(t: GameTheme, mood: Partial<Pick<Mood, 'sky' | 'season' | 'glow' | 'amb'>>, known: Known): GameTheme {
+/** Sky, season, firelight, soundscape, the world around the table. */
+export function setMood(t: GameTheme, mood: Partial<Pick<Mood, 'sky' | 'season' | 'glow' | 'amb' | 'world'>>, known: Known): GameTheme {
   const m = { ...t.mood, ...mood };
   if (!SKY_IDS.includes(m.sky)) m.sky = t.mood.sky;
   if (!SEASON_IDS.includes(m.season)) m.season = t.mood.season;
@@ -151,7 +151,7 @@ export function movePiece(t: GameTheme, shelf: Shelf, id: string, by: number, kn
 }
 
 /** A board's atmosphere as its settings stand (see `atmo` in theme.ts). */
-export interface Atmosphere { sky: string; season: string; glow: number; amb: string }
+export interface Atmosphere { sky: string; season: string; glow: number; amb: string; world?: string }
 
 /**
  * A new theme from how a board looks right now: its sky, season, firelight and soundscape,
@@ -162,7 +162,7 @@ export function captureTheme(at: Atmosphere, base: GameTheme | null, id: string,
   const showing = !!base && base.mood.sky === at.sky;
   return parseTheme({
     v: THEME_FORMAT, id, name, icon: base?.icon ?? '🎲',
-    mood: { sky: at.sky, season: at.season, glow: at.glow, amb: at.amb, light: showing ? base.mood.light : undefined, fog: showing ? base.mood.fog : undefined, grade: base?.mood.grade },
+    mood: { sky: at.sky, season: at.season, glow: at.glow, amb: at.amb, world: at.world ?? base?.mood.world, light: showing ? base.mood.light : undefined, fog: showing ? base.mood.fog : undefined, grade: base?.mood.grade },
     pieces: structuredClone(base?.pieces ?? { blocks: [], props: [], minis: [] }),
     gen: base?.gen ?? '', dice: base?.dice, sounds: base?.sounds, gens: base?.gens, lands: base?.lands,
   }, known);

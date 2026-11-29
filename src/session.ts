@@ -30,6 +30,7 @@ import { pour } from './pour';
 import { MAX_BLAST, blast, fellLine, shove, type Fall } from './forces';
 import { AREA_MAX, areaKeys, boundsOf, kindOf } from './pick';
 import { authority } from './system';
+import { worldOf } from './world';
 import type { SystemUI } from './ui/sheet';
 
 export const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);
@@ -806,6 +807,7 @@ export async function startSession({ canvas, name, code, relays, color: myColor,
     const l = setting(store, 'los', false);
     if (l !== los) { los = l; board.refresh(); }
     board.setGlow(atmo(store, 'glow', 1));
+    board.setWorld(worldOf(atmo(store, 'world', null), gameTheme()?.mood.world));
     const sky = atmo<Sky>(store, 'sky', 'day'), look = themeLook(gameTheme(), sky);
     board.setSky(sky, look.light, look.fog);
     board.setGrade(look.grade);

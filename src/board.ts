@@ -28,7 +28,9 @@ import type { DiceLook, Fog, Grade, Light } from './theme';
 import type { RigPlayer } from './rig';
 import { LooseView } from './looseview';
 import { decodeLoose } from './loose';
-import { TABLE_SPAN, tableTexture } from './table';
+import { TABLE_SPAN, fieldTexture, tableTexture } from './table';
+import { WorldView, hazeDepth } from './worldview';
+import { DEFAULT_WORLD, fieldColour, worldSky, type WorldId } from './world';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 
 export type { CellVal, MiniVal };
@@ -441,13 +443,15 @@ function plate(v: MiniVal, f: Face = v): THREE.Sprite {
  * `spill`: how far fire and magic glow into the picture; `sheen`: how much of the room shows in polished things.
  * These three are what a sky looks like unless the board's theme brings a light of its own (see theme.ts).
  */
-export const SKIES: Record<Sky, { bg: string; sun: string; sunI: number; hemi: string; hemiI: number; spill: number; sheen: number }> = {
-  day: { bg: '#100e0d', sun: '#ffdcae', sunI: 3.9, hemi: '#a9bdea', hemiI: 0.85, spill: 0.14, sheen: 0.32 },
-  dusk: { bg: '#120b0f', sun: '#ff9a58', sunI: 2.3, hemi: '#b79fc9', hemiI: 0.55, spill: 0.3, sheen: 0.2 },
-  night: { bg: '#05060b', sun: '#8fb0ff', sunI: 0.75, hemi: '#6f84c6', hemiI: 0.32, spill: 0.44, sheen: 0.08 }, // dark enough for torches to matter
+export const SKIES: Record<Sky, { bg: string; top: string; horizon: string; sun: string; sunI: number; hemi: string; hemiI: number; spill: number; sheen: number }> = {
+  day: { bg: '#100e0d', top: '#4f7fbf', horizon: '#b9cbd8', sun: '#ffdcae', sunI: 3.9, hemi: '#a9bdea', hemiI: 0.85, spill: 0.14, sheen: 0.32 },
+  dusk: { bg: '#120b0f', top: '#2a2a52', horizon: '#d08a6c', sun: '#ff9a58', sunI: 2.3, hemi: '#b79fc9', hemiI: 0.55, spill: 0.3, sheen: 0.2 },
+  night: { bg: '#05060b', top: '#04060e', horizon: '#141b30', sun: '#8fb0ff', sunI: 0.75, hemi: '#6f84c6', hemiI: 0.32, spill: 0.44, sheen: 0.08 }, // dark enough for torches to matter
 };
-/** Where the haze starts and ends unless a theme says otherwise: far out, only to lose the table's edge in the dark. */
+/** Where the haze starts and ends unless a theme says otherwise: far out, where the field meets the land around the table (or, on the bare table, its edge is lost in the dark). */
 export const HAZE = { near: 60, far: 170 };
+/** The same, for a table out in a world: the land around it shows, hazy, all the way to the horizon. */
+export const HAZE_WORLD = { near: 60, far: 500 };
 
 /** The tint of a carried selection's ghost where it would fit (red where it would not). */
 const FITS = '#6fe08a';
@@ -562,6 +566,11 @@ export class Board {
   private cover: { tuft: Swarm[]; flower: Swarm[]; pebble: Swarm[]; sward: Swarm[] } | null = null;
   private coverDirty = true;
   private season: Season = 'summer';
+  /** The world around the table (world.ts, drawn by worldview.ts), and the sky last asked for, to draw it again under another world. */
+  private worldId: WorldId = DEFAULT_WORLD;
+  private worldView: WorldView;
+  private skyArgs: [Sky, Light | undefined, Fog | undefined] = ['day', undefined, undefined];
+  private fieldSig = '';
   /** Natural ground, drawn as one smooth surface instead of cubes (see terrain.ts). */
   private columns = new Map<string, Column>();
   private terrain: (Terrain & { mesh: THREE.Mesh }) | null = null;
@@ -677,20 +686,20 @@ export class Board {
     this.sun.shadow.bias = -0.0004;
     this.sun.shadow.normalBias = 0.03;
     this.scene.add(this.hemi, this.sun, this.sun.target);
-    this.setSky('day');
+    this.worldView = new WorldView(SUN_OFFSET);
+    this.scene.add(this.worldView.group);
 
     // The grid is painted into the ground texture (not hairline GL lines), so
     // its thickness scales with the cells and stays visible on high-DPI phones.
-    // A wooden table top, at a size a phone can hold.
-    const tex = tableTexture(this.coarse ? 512 : 1024);
-    tex.repeat.setScalar((LIMIT * 2) / TABLE_SPAN);
-    tex.anisotropy = this.renderer.capabilities.getMaxAnisotropy();
+    // The texture is the world's (layWorld): a wooden table top, or open ground, at a size a phone can hold.
     this.ground = new THREE.Mesh(
       new THREE.PlaneGeometry(LIMIT * 2, LIMIT * 2).rotateX(-Math.PI / 2),
-      new THREE.MeshStandardMaterial({ map: tex, roughness: 0.62 }), // oiled wood: a soft sheen from the room
+      new THREE.MeshStandardMaterial({ roughness: 0.62 }),
     );
     this.ground.receiveShadow = true;
     this.scene.add(this.ground);
+    this.setWorld(DEFAULT_WORLD);
+    this.setSky('day');
 
     this.ghost = new THREE.Mesh(
       new THREE.BoxGeometry(1, 1, 1).translate(0, 0.5, 0),
@@ -880,6 +889,7 @@ export class Board {
     if (name === this.season) return;
     this.season = name;
     setSeason(name);
+    this.layWorld();
     // Trees that drop their leaves change shape in and out of winter: stand them all again.
     for (const [key, g] of this.props) {
       const v = this.store.get<CellVal>(key);
@@ -891,14 +901,19 @@ export class Board {
 
   /** The sky, and with it the light: a named one, with whatever the board's theme changes about it (and its haze). */
   setSky(name: Sky, light?: Light, haze?: Fog): void {
-    const sig = JSON.stringify([name, light, haze]);
+    const sig = JSON.stringify([name, light, haze, this.worldId]);
     if (sig === this.skySig) return;
     this.skySig = sig;
+    this.skyArgs = [name, light, haze];
     const s = { ...(SKIES[name] ?? SKIES.day), ...light }, fog = this.scene.fog as THREE.Fog;
-    (this.scene.background as THREE.Color).set(s.bg);
-    fog.color.set(haze?.color ?? s.bg);
-    fog.near = haze?.near ?? HAZE.near;
-    fog.far = haze?.far ?? HAZE.far;
+    // The haze is the colour of the horizon, so whatever is far off fades into the sky behind it.
+    const w = this.worldId, sky = worldSky(w, { top: s.top, horizon: haze?.color ?? s.horizon }, haze?.color ?? s.bg);
+    (this.scene.background as THREE.Color).set(sky.horizon);
+    fog.color.set(sky.horizon);
+    this.worldView.setSky(sky.top, sky.horizon, s.sun, w === 'table' || w === 'cave' ? 0 : Math.min(1, s.sunI / 3));
+    const ends = haze ?? (w === 'table' ? HAZE : HAZE_WORLD);
+    fog.near = hazeDepth(ends.near);
+    fog.far = hazeDepth(ends.far);
     this.sun.color.set(s.sun);
     this.sun.intensity = s.sunI;
     this.hemi.color.set(s.hemi);
@@ -910,6 +925,31 @@ export class Board {
     this.scene.environmentIntensity = s.sheen;
     this.look?.setGlow(this.spill * (0.5 + 0.5 * Math.min(this.glow, 2)));
     this.invalidate();
+  }
+
+  /** The world around the table (see world.ts): the land out to the horizon, the field it leaves under the table, and the sky over it. */
+  setWorld(w: WorldId): void {
+    if (w === this.worldId && this.fieldSig) return;
+    this.worldId = w;
+    this.layWorld();
+    this.setSky(...this.skyArgs);
+  }
+  /** Lay the world for this season: the ring of land, and the table top (wood, or the field's own ground). */
+  private layWorld(): void {
+    const w = this.worldId, season = this.season;
+    this.worldView.setWorld(w, season);
+    const colour = fieldColour(w, season), sig = colour ?? 'wood';
+    if (sig === this.fieldSig) return;
+    this.fieldSig = sig;
+    const px = this.coarse ? 512 : 1024, tex = colour ? fieldTexture(px, colour) : tableTexture(px);
+    tex.repeat.setScalar((LIMIT * 2) / TABLE_SPAN);
+    tex.anisotropy = this.renderer.capabilities.getMaxAnisotropy();
+    const m = this.ground.material as THREE.MeshStandardMaterial;
+    m.map?.dispose();
+    m.map = tex;
+    m.roughness = colour ? 0.95 : 0.62; // open ground is matt; oiled wood keeps its sheen
+    m.needsUpdate = true;
+    this.touched();
   }
 
   /** The finished picture's grade, where a theme has one of its own (nothing to do on a device that draws plain). */
