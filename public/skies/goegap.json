@@ -1,0 +1,22 @@
+{
+ "v": 1,
+ "id": "goegap",
+ "name": "Desert",
+ "credit": "Greg Zaal, Poly Haven (CC0)",
+ "file": "goegap.webp",
+ "thumb": "goegap-thumb.webp",
+ "tile": "goegap-ground.webp",
+ "tileSize": 2.5,
+ "turn": 0,
+ "height": 14,
+ "exposure": 1,
+ "light": "day",
+ "sun": [
+  0.535,
+  0.725,
+  0.433
+ ],
+ "sky": "#294683",
+ "horizon": "#615d56",
+ "ground": "#b69562"
+}

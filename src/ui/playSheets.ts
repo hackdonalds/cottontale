@@ -8,7 +8,8 @@ import { moveInOrder } from '../rules';
 import { SHOTS } from '../shots';
 import { SOUNDSCAPES } from '../sound';
 import { atmo, setAtmo } from '../theme';
-import { WORLD_IDS, WORLD_LABELS, worldOf } from '../world';
+import { TABLE } from '../panorama';
+import { panoStrip } from './skyPage';
 import { btn, esc, h, ico } from './dom';
 import { thumb } from './face';
 import { openPhoto } from './photo';
@@ -244,19 +245,20 @@ export function miniMoreSheet({ s, drawer, notice }: Ctx): DrawerOpts {
 }
 
 /** Menu → This scene (the GM's): the soundboard, the soundscape, the sky and the world around the table, one tap each. */
-export function sceneSection({ s }: Ctx): Node[] {
+export function sceneSection({ s }: Ctx, make?: () => void): Node[] {
   const SKY: [Sky, string][] = [['day', 'Day'], ['dusk', 'Dusk'], ['night', 'Night']];
   const sfx = h('div', { class: 'chips' });
   renderSoundboard(sfx, s.tableSounds, s.full());
   const scapes: Record<string, string> = { ...SOUNDSCAPES, ...Object.fromEntries(Object.entries(s.gameTheme()?.sounds?.scapes ?? {}).map(([id, r]) => [id, r.name])), ...s.tableSounds.scapeNames() };
-  const amb = atmo(s.store, 'amb', 'off'), sky = atmo<Sky>(s.store, 'sky', 'day'), world = worldOf(atmo(s.store, 'world', null), s.gameTheme()?.mood.world);
+  const amb = atmo(s.store, 'amb', 'off'), sky = atmo<Sky>(s.store, 'sky', 'day'), world = s.worldNow();
   return [
     sfx,
     h('p', { class: 'hint', text: 'Soundscape' }),
     h('div', { class: 'chips' }, ...Object.entries(scapes).map(([id, label]) => btn(String(label).replace(/^[^\p{L}\p{N}]+/u, ''), () => setAtmo(s.store, 'amb', id), { on: id === amb, cls: 'chip' }))),
-    h('p', { class: 'hint', text: 'Sky' }),
-    h('div', { class: 'chips' }, ...SKY.map(([id, label]) => btn(label, () => setAtmo(s.store, 'sky', id), { on: id === sky, cls: 'chip' }))),
     h('p', { class: 'hint', text: 'Around the table' }),
-    h('div', { class: 'chips', 'data-world': '' }, ...WORLD_IDS.map((id) => btn(WORLD_LABELS[id], () => setAtmo(s.store, 'world', id), { on: id === world, cls: 'chip' }))),
-  ];
+    panoStrip(s, world, (id) => s.setWorld(id), { make }),
+    // A panorama brings its own light; the bare table's is one of three skies.
+    world === TABLE && h('p', { class: 'hint', text: 'Sky' }),
+    world === TABLE && h('div', { class: 'chips' }, ...SKY.map(([id, label]) => btn(label, () => setAtmo(s.store, 'sky', id), { on: id === sky, cls: 'chip' }))),
+  ].filter((n): n is HTMLElement => !!n);
 }

@@ -28,9 +28,9 @@ import type { DiceLook, Fog, Grade, Light } from './theme';
 import type { RigPlayer } from './rig';
 import { LooseView } from './looseview';
 import { decodeLoose } from './loose';
-import { TABLE_SPAN, fieldTexture, tableTexture } from './table';
-import { WorldView, hazeDepth } from './worldview';
-import { DEFAULT_WORLD, fieldColour, worldSky, type WorldId } from './world';
+import { TABLE_SPAN, tableTexture } from './table';
+import { PANO_RADIUS, WorldView } from './worldview';
+import { turnDir, type Panorama } from './panorama';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 
 export type { CellVal, MiniVal };
@@ -443,15 +443,17 @@ function plate(v: MiniVal, f: Face = v): THREE.Sprite {
  * `spill`: how far fire and magic glow into the picture; `sheen`: how much of the room shows in polished things.
  * These three are what a sky looks like unless the board's theme brings a light of its own (see theme.ts).
  */
-export const SKIES: Record<Sky, { bg: string; top: string; horizon: string; sun: string; sunI: number; hemi: string; hemiI: number; spill: number; sheen: number }> = {
-  day: { bg: '#100e0d', top: '#4f7fbf', horizon: '#b9cbd8', sun: '#ffdcae', sunI: 3.9, hemi: '#a9bdea', hemiI: 0.85, spill: 0.14, sheen: 0.32 },
-  dusk: { bg: '#120b0f', top: '#2a2a52', horizon: '#d08a6c', sun: '#ff9a58', sunI: 2.3, hemi: '#b79fc9', hemiI: 0.55, spill: 0.3, sheen: 0.2 },
-  night: { bg: '#05060b', top: '#04060e', horizon: '#141b30', sun: '#8fb0ff', sunI: 0.75, hemi: '#6f84c6', hemiI: 0.32, spill: 0.44, sheen: 0.08 }, // dark enough for torches to matter
+export const SKIES: Record<Sky, { bg: string; sun: string; sunI: number; hemi: string; hemiI: number; spill: number; sheen: number }> = {
+  day: { bg: '#100e0d', sun: '#ffdcae', sunI: 3.9, hemi: '#a9bdea', hemiI: 0.85, spill: 0.14, sheen: 0.32 },
+  dusk: { bg: '#120b0f', sun: '#ff9a58', sunI: 2.3, hemi: '#b79fc9', hemiI: 0.55, spill: 0.3, sheen: 0.2 },
+  night: { bg: '#05060b', sun: '#8fb0ff', sunI: 0.75, hemi: '#6f84c6', hemiI: 0.32, spill: 0.44, sheen: 0.08 }, // dark enough for torches to matter
 };
-/** Where the haze starts and ends unless a theme says otherwise: far out, where the field meets the land around the table (or, on the bare table, its edge is lost in the dark). */
+/** Where the haze starts and ends unless a theme says otherwise: far out, only to lose the table's edge in the dark. */
 export const HAZE = { near: 60, far: 170 };
-/** The same, for a table out in a world: the land around it shows, hazy, all the way to the horizon. */
-export const HAZE_WORLD = { near: 60, far: 500 };
+/** Under a panorama: only what is built far off fades, into the photo's own horizon. */
+export const HAZE_PANO = { near: 90, far: 320 };
+/** The bounce light off the bare table: warm wood. */
+const WOOD_BOUNCE = '#6b5a4c';
 
 /** The tint of a carried selection's ghost where it would fit (red where it would not). */
 const FITS = '#6fe08a';
@@ -566,11 +568,18 @@ export class Board {
   private cover: { tuft: Swarm[]; flower: Swarm[]; pebble: Swarm[]; sward: Swarm[] } | null = null;
   private coverDirty = true;
   private season: Season = 'summer';
-  /** The world around the table (world.ts, drawn by worldview.ts), and the sky last asked for, to draw it again under another world. */
-  private worldId: WorldId = DEFAULT_WORLD;
+  /** The panorama round the table (panorama.ts, drawn by worldview.ts), or null for the bare table; and the sky last asked for, to light it again under another. */
+  private pano: Panorama | null = null;
+  private worldSig = '';
   private worldView: WorldView;
   private skyArgs: [Sky, Light | undefined, Fog | undefined] = ['day', undefined, undefined];
-  private fieldSig = '';
+  /** The table top: oiled wood, or (under a panorama, whose own ground shows) only the shadows that fall on it. */
+  private woodTop!: THREE.MeshStandardMaterial;
+  private shadowTop = new THREE.ShadowMaterial({ opacity: 0.42 });
+  /** The lit room polished things reflect on the bare table. */
+  private roomEnv: THREE.Texture | null = null;
+  /** Where the sun stands from what it lights: the panorama's sun, or the table lamp's. */
+  private sunOffset = SUN_OFFSET.clone();
   /** Natural ground, drawn as one smooth surface instead of cubes (see terrain.ts). */
   private columns = new Map<string, Column>();
   private terrain: (Terrain & { mesh: THREE.Mesh }) | null = null;
@@ -652,7 +661,7 @@ export class Board {
     // matt plastic. It is baked once into a small map, so it costs nothing per frame.
     if (!lowEnd) {
       const pmrem = new THREE.PMREMGenerator(this.renderer);
-      this.scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+      this.scene.environment = this.roomEnv = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
       pmrem.dispose();
     }
     // Fire and magic light what stands near them. A fixed handful of lamps is handed to
@@ -686,19 +695,26 @@ export class Board {
     this.sun.shadow.bias = -0.0004;
     this.sun.shadow.normalBias = 0.03;
     this.scene.add(this.hemi, this.sun, this.sun.target);
-    this.worldView = new WorldView(SUN_OFFSET);
-    this.scene.add(this.worldView.group);
+    this.worldView = new WorldView(this.renderer, !lowEnd, LIMIT, () => {
+      if (this.pano) this.scene.environment = this.worldView.env ?? this.roomEnv;
+      this.touched();
+      this.invalidate();
+    });
+    this.scene.add(this.worldView.mesh);
+    // The sphere a panorama is drawn on reaches out further than the table does.
+    this.camera.far = PANO_RADIUS * 2;
+    this.camera.updateProjectionMatrix();
 
     // The grid is painted into the ground texture (not hairline GL lines), so
     // its thickness scales with the cells and stays visible on high-DPI phones.
-    // The texture is the world's (layWorld): a wooden table top, or open ground, at a size a phone can hold.
-    this.ground = new THREE.Mesh(
-      new THREE.PlaneGeometry(LIMIT * 2, LIMIT * 2).rotateX(-Math.PI / 2),
-      new THREE.MeshStandardMaterial({ roughness: 0.62 }),
-    );
+    // A wooden table top, at a size a phone can hold.
+    const tex = tableTexture(this.coarse ? 512 : 1024);
+    tex.repeat.setScalar((LIMIT * 2) / TABLE_SPAN);
+    tex.anisotropy = this.renderer.capabilities.getMaxAnisotropy();
+    this.woodTop = new THREE.MeshStandardMaterial({ map: tex, roughness: 0.62 }); // oiled wood: a soft sheen from the room
+    this.ground = new THREE.Mesh(new THREE.PlaneGeometry(LIMIT * 2, LIMIT * 2).rotateX(-Math.PI / 2), this.woodTop);
     this.ground.receiveShadow = true;
     this.scene.add(this.ground);
-    this.setWorld(DEFAULT_WORLD);
     this.setSky('day');
 
     this.ghost = new THREE.Mesh(
@@ -889,7 +905,6 @@ export class Board {
     if (name === this.season) return;
     this.season = name;
     setSeason(name);
-    this.layWorld();
     // Trees that drop their leaves change shape in and out of winter: stand them all again.
     for (const [key, g] of this.props) {
       const v = this.store.get<CellVal>(key);
@@ -901,55 +916,59 @@ export class Board {
 
   /** The sky, and with it the light: a named one, with whatever the board's theme changes about it (and its haze). */
   setSky(name: Sky, light?: Light, haze?: Fog): void {
-    const sig = JSON.stringify([name, light, haze, this.worldId]);
+    const pano = this.pano, sig = JSON.stringify([name, light, haze, this.worldSig]);
     if (sig === this.skySig) return;
     this.skySig = sig;
     this.skyArgs = [name, light, haze];
-    const s = { ...(SKIES[name] ?? SKIES.day), ...light }, fog = this.scene.fog as THREE.Fog;
-    // The haze is the colour of the horizon, so whatever is far off fades into the sky behind it.
-    const w = this.worldId, sky = worldSky(w, { top: s.top, horizon: haze?.color ?? s.horizon }, haze?.color ?? s.bg);
-    (this.scene.background as THREE.Color).set(sky.horizon);
-    fog.color.set(sky.horizon);
-    this.worldView.setSky(sky.top, sky.horizon, s.sun, w === 'table' || w === 'cave' ? 0 : Math.min(1, s.sunI / 3));
-    const ends = haze ?? (w === 'table' ? HAZE : HAZE_WORLD);
-    fog.near = hazeDepth(ends.near);
-    fog.far = hazeDepth(ends.far);
+    // Under a panorama the photo says what light it is (and its own colours are the sky, the horizon and the ground).
+    // A theme made for this light still has its say (its sun, its haze), over the photo's horizon.
+    const own = !pano || name === pano.light;
+    const s = { ...SKIES[pano ? pano.light : name] ?? SKIES.day, ...(own ? light : undefined) }, fog = this.scene.fog as THREE.Fog;
+    const far = (own ? haze?.color : undefined) ?? (pano ? pano.horizon : s.bg), ends = (own ? haze : undefined) ?? (pano ? HAZE_PANO : HAZE);
+    (this.scene.background as THREE.Color).set(pano ? pano.horizon : s.bg);
+    fog.color.set(far);
+    fog.near = ends.near;
+    fog.far = ends.far;
     this.sun.color.set(s.sun);
     this.sun.intensity = s.sunI;
-    this.hemi.color.set(s.hemi);
-    this.hemi.intensity = s.hemiI;
+    this.hemi.color.set(pano ? pano.sky : s.hemi);
+    this.hemi.groundColor.set(pano ? pano.ground : WOOD_BOUNCE);
+    // The photo lights the scene from all round too (its environment): the plain fill gives way to it.
+    this.hemi.intensity = s.hemiI * (pano ? 0.6 : 1);
+    this.aimSun(pano);
     this.spill = s.spill;
     // A flame lights little under a high sun and a room after dark.
     this.dim = 0.8 * (1 - 0.55 * Math.min(1, s.sunI / 4));
     if (this.controls) this.relight(); // (the first sky is set while the board is still being put together)
-    this.scene.environmentIntensity = s.sheen;
+    this.scene.environmentIntensity = pano ? 0.55 : s.sheen;
     this.look?.setGlow(this.spill * (0.5 + 0.5 * Math.min(this.glow, 2)));
     this.invalidate();
   }
 
-  /** The world around the table (see world.ts): the land out to the horizon, the field it leaves under the table, and the sky over it. */
-  setWorld(w: WorldId): void {
-    if (w === this.worldId && this.fieldSig) return;
-    this.worldId = w;
-    this.layWorld();
+  /**
+   * The world round the table: a panorama (see panorama.ts), its picture at `url` (null until it can be
+   * fetched: its measured colours stand in) and its ground tile at `tile`, or null for the bare wooden table in the dark.
+   */
+  setWorld(p: Panorama | null, url: string | null, tile: string | null = null): void {
+    const sig = p ? JSON.stringify([p, url, tile]) : 'table';
+    if (sig === this.worldSig) return;
+    this.worldSig = sig;
+    this.pano = p;
+    this.worldView.show(p, url, tile);
+    this.ground.material = p ? this.shadowTop : this.woodTop;
+    this.scene.environment = p ? this.worldView.env ?? this.roomEnv : this.roomEnv;
     this.setSky(...this.skyArgs);
-  }
-  /** Lay the world for this season: the ring of land, and the table top (wood, or the field's own ground). */
-  private layWorld(): void {
-    const w = this.worldId, season = this.season;
-    this.worldView.setWorld(w, season);
-    const colour = fieldColour(w, season), sig = colour ?? 'wood';
-    if (sig === this.fieldSig) return;
-    this.fieldSig = sig;
-    const px = this.coarse ? 512 : 1024, tex = colour ? fieldTexture(px, colour) : tableTexture(px);
-    tex.repeat.setScalar((LIMIT * 2) / TABLE_SPAN);
-    tex.anisotropy = this.renderer.capabilities.getMaxAnisotropy();
-    const m = this.ground.material as THREE.MeshStandardMaterial;
-    m.map?.dispose();
-    m.map = tex;
-    m.roughness = colour ? 0.95 : 0.62; // open ground is matt; oiled wood keeps its sheen
-    m.needsUpdate = true;
     this.touched();
+  }
+  /** The world showing now: its panorama, or null for the bare table. */
+  get world(): Panorama | null { return this.pano; }
+
+  /** Put the sun where the panorama's is (kept high enough to throw short shadows), else over the table's shoulder. */
+  private aimSun(pano: Panorama | null): void {
+    const [x, y, z] = pano?.sun ? turnDir(pano.sun, -pano.turn) : SUN_OFFSET.clone().normalize().toArray();
+    const flat = Math.hypot(x, z) || 1, up = Math.min(Math.sin((70 * Math.PI) / 180), Math.max(Math.sin((28 * Math.PI) / 180), y)), across = Math.sqrt(1 - up * up);
+    this.sunOffset.set((x / flat) * across, up, (z / flat) * across).multiplyScalar(SUN_OFFSET.length());
+    this.sunAt.x = Infinity; // place it again on the next frame
   }
 
   /** The finished picture's grade, where a theme has one of its own (nothing to do on a device that draws plain). */
@@ -3557,7 +3576,7 @@ export class Board {
     const t = this.controls.target, sx = Math.round(t.x / 6) * 6, sz = Math.round(t.z / 6) * 6;
     if (sx !== this.sunAt.x || sz !== this.sunAt.z) {
       this.sunAt.set(sx, 0, sz);
-      this.sun.position.copy(this.sunAt).add(SUN_OFFSET);
+      this.sun.position.copy(this.sunAt).add(this.sunOffset);
       this.sun.target.position.copy(this.sunAt);
       changed = true;
     }

@@ -8,6 +8,7 @@ import { qrCanvas, screenChips, screenSection } from './display';
 import { btn, h } from './dom';
 import { sceneSheet, type Ctx } from './buildSheets';
 import { sceneSection, viewSection } from './playSheets';
+import { MAKE_PAGE } from './skyPage';
 import type { DrawerOpts } from './drawer';
 import { prepPages, type Prep } from './prep';
 import { tableSearch } from './tableSearch';
@@ -29,7 +30,7 @@ export function tableSheet(ctx: Ctx, prep: () => Prep | undefined, dock: (slot: 
       // This scene: the GM's sound and sky, and a whole new scene for whoever builds
       if (full || s.build()) {
         body.append(head('This scene'));
-        if (full) body.append(...sceneSection(ctx));
+        if (full) body.append(...sceneSection(ctx, prep() && (() => { drawer.close(); prep()!.open(MAKE_PAGE, () => {}); })));
         body.append(h('div', { class: 'chips' },
           btn('New scene', () => drawer.open('scene', sceneSheet(ctx)), { icon: 'spark', title: 'Generate a scene, or start from the starter scene' }),
           full && btn('Clear this board', () => { s.clearBoard(); drawer.close(); }, { icon: 'trash', title: 'Take everything off this board (Undo brings it back)' }),

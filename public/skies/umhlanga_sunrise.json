@@ -1,0 +1,22 @@
+{
+ "v": 1,
+ "id": "umhlanga_sunrise",
+ "name": "Shore at dawn",
+ "credit": "Greg Zaal, Poly Haven (CC0)",
+ "file": "umhlanga_sunrise.webp",
+ "thumb": "umhlanga_sunrise-thumb.webp",
+ "tile": "umhlanga_sunrise-ground.webp",
+ "tileSize": 2.5,
+ "turn": 0,
+ "height": 14,
+ "exposure": 1,
+ "light": "dusk",
+ "sun": [
+  0.809,
+  0.035,
+  0.587
+ ],
+ "sky": "#dbe9f3",
+ "horizon": "#afb3ad",
+ "ground": "#aa8f76"
+}

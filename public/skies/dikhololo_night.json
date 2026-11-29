@@ -1,0 +1,22 @@
+{
+ "v": 1,
+ "id": "dikhololo_night",
+ "name": "Nightfall",
+ "credit": "Greg Zaal, Poly Haven (CC0)",
+ "file": "dikhololo_night.webp",
+ "thumb": "dikhololo_night-thumb.webp",
+ "tile": "dikhololo_night-ground.webp",
+ "tileSize": 2.5,
+ "turn": 0,
+ "height": 14,
+ "exposure": 1,
+ "light": "night",
+ "sun": [
+  0.544,
+  0.017,
+  -0.839
+ ],
+ "sky": "#788186",
+ "horizon": "#938978",
+ "ground": "#2c1b0e"
+}

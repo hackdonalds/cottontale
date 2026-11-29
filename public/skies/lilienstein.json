@@ -1,0 +1,22 @@
+{
+ "v": 1,
+ "id": "lilienstein",
+ "name": "Meadow",
+ "credit": "Andreas Mischok, Poly Haven (CC0)",
+ "file": "lilienstein.webp",
+ "thumb": "lilienstein-thumb.webp",
+ "tile": "lilienstein-ground.webp",
+ "tileSize": 2.5,
+ "turn": 0,
+ "height": 14,
+ "exposure": 1,
+ "light": "day",
+ "sun": [
+  0.752,
+  0.358,
+  0.553
+ ],
+ "sky": "#e3ecf5",
+ "horizon": "#606a5a",
+ "ground": "#929a52"
+}

@@ -533,6 +533,47 @@ const gm = async (page, other) => {
   await b.context().close();
 }
 
+// ---- the GM's own world (src/panorama.ts, src/skies.ts, ui/skyPage.ts): a photo made into a panorama on one device stands round the table on every device ----
+{
+  console.log('the GM\'s own world');
+  const [a, b] = await pair('Mia', 'Ned', 'skies-1234');
+  await gm(a, b);
+  await a.waitForFunction(() => window.__ct.session.skies.presets.length > 0);
+  // Menu → This scene → the last card of the strip: the make-your-own page, the table showing through it.
+  await tableDrawer(a);
+  await a.click('#app .drawer .pano[data-pano="make"]');
+  await a.waitForSelector('#sky input[type=file]', { state: 'attached' });
+  // A 360° photo (twice as wide as high) is taken as it is: no dials for wrapping one round.
+  await a.setInputFiles('#sky input[type=file]', { name: 'red_desert.webp', mimeType: 'image/webp', buffer: readFileSync('public/skies/goegap-1k.webp') });
+  await a.waitForSelector('#sky [data-dial="turn"]');
+  const dial = (key, v) => a.evaluate(([key, v]) => { const i = document.querySelector(`#sky [data-dial="${key}"]`); i.value = String(v); i.dispatchEvent(new Event('input', { bubbles: true })); }, [key, v]);
+  await dial('turn', 90);
+  const draft = await a.evaluate(() => ({ dials: [...document.querySelectorAll('#sky [data-dial]')].map((d) => d.dataset.dial).join(), name: document.querySelector('#sky .skyName').value, see: document.getElementById('prepPages').hasAttribute('data-see'), world: window.__ct.board.world }));
+  assert(draft.see && draft.name === 'red desert' && !/horizon|cover/.test(draft.dials) && /turn,height,exposure/.test(draft.dials) && draft.world?.turn === 90 && draft.world.light === 'day' && !!draft.world.sun,
+    `a 360° photo becomes a draft on the table at once, measured (its light, its sun), turned as the dial says (${draft.dials})`);
+  assert(await b.evaluate(() => window.__ct.board.world?.id === 'lilienstein'), 'the draft shows on this device only: the others keep the table\'s world');
+  await a.fill('#sky .skyName', 'Red desert');
+  await a.click('#sky button:has-text("Keep it")');
+  await a.waitForFunction(() => document.getElementById('prepPages').hidden, null, { timeout: 30000 * SLOW });
+  const kept = await a.evaluate(() => { const s = window.__ct.store, k = [...s.keys('pano:')]; return { k, e: s.get(k[0]), world: s.get('at:world') }; });
+  assert(kept.k.length === 1 && kept.e.name === 'Red desert' && kept.e.turn === 90 && kept.world === kept.e.id && kept.e.ref?.s?.length === 1 && kept.e.thumbRef && kept.e.tileRef && kept.e.ref.n <= 1.5 * 1024 * 1024,
+    `keeping it puts its picture, thumbnail and ground on the server and the panorama on this board (${kept.e?.id}, ${kept.e?.ref?.n} bytes)`);
+  assert(await ok(b, (id) => { const { board } = window.__ct, u = board.worldView.mesh.material.uniforms; return board.world?.id === id && board.world.turn === 90 && u.uLoaded.value === 1 && u.uTiled.value === 1; }, kept.e.id, 30000),
+    'and the other device stands in it too: its picture fetched, its ground under the table');
+  // Prep → Around the table: the table's own are listed; Change sets them again without the picture; the bin lets one go.
+  await prepare(a, 'Around the table');
+  await a.click('#prepBody .line button:has-text("Change")');
+  await a.waitForSelector('#sky [data-dial="exposure"]');
+  await dial('exposure', 1.5);
+  await a.click('#sky button:has-text("Save changes")');
+  assert(await ok(b, () => window.__ct.board.world?.exposure === 1.5), 'changing one of the table\'s own reaches everyone, with no new file');
+  await a.waitForFunction(() => document.getElementById('prepBody').dataset.page === 'skies'); // Save goes back to the list it came from
+  await a.click('#prepBody .line button[title^="Remove"]');
+  assert(await ok(b, () => window.__ct.board.world === null && [...window.__ct.store.keys('pano:')].length === 0), 'removing the one showing leaves the bare table, on every device');
+  await shot(a, 'world');
+  await a.context().close(); await b.context().close();
+}
+
 // ---- the library: every piece there is stands on the table, and has a tile in the library ----
 {
   console.log('the library');

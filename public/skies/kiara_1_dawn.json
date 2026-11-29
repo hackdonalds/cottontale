@@ -1,0 +1,22 @@
+{
+ "v": 1,
+ "id": "kiara_1_dawn",
+ "name": "Red rocks at dawn",
+ "credit": "Greg Zaal, Poly Haven (CC0)",
+ "file": "kiara_1_dawn.webp",
+ "thumb": "kiara_1_dawn-thumb.webp",
+ "tile": "kiara_1_dawn-ground.webp",
+ "tileSize": 2.5,
+ "turn": 0,
+ "height": 14,
+ "exposure": 1,
+ "light": "dusk",
+ "sun": [
+  0.374,
+  0.695,
+  -0.614
+ ],
+ "sky": "#cbd0ee",
+ "horizon": "#b09bac",
+ "ground": "#a3848d"
+}

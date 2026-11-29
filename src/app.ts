@@ -27,6 +27,7 @@ import { mountSystem, renderSystemPicker, setPickerNote, setScriptRunner } from 
 import { initSheets } from './ui/sheets';
 import { registerSoundPage } from './ui/soundPage';
 import { initThemeEditor } from './ui/themeEditor';
+import { panoStrip, registerSkyPages } from './ui/skyPage';
 
 /** `started`: the table was started from the lobby, not joined: if it turns out to be new, this device is its GM. `display`: this device is a table screen. */
 export async function play(name: string, code: string, relays: string[], color: string, { started = false, display = false } = {}): Promise<void> {
@@ -108,8 +109,8 @@ export async function play(name: string, code: string, relays: string[], color: 
     },
   });
   registerSoundPage(s.tableSounds, { store: s.store, full: s.full, emotes: Object.keys(EMOTES), soundOn: () => s.setSound(true) });
-  const themeEd = initThemeEditor({ scapes: () => s.tableSounds.scapeNames(), store: s.store, board: s.board, known: s.known, me: s.meId, color: () => color, full: s.full, ls, themes: s.themesOffered, pickTheme: s.pickTheme, thumb, lookAround: () => s.setTool('move'), open: (page) => prep!.open(page) });
-  registerImportPage(); registerPacksPage();
+  const themeEd = initThemeEditor({ scapes: () => s.tableSounds.scapeNames(), store: s.store, board: s.board, known: s.known, me: s.meId, color: () => color, full: s.full, ls, themes: s.themesOffered, pickTheme: s.pickTheme, thumb, worlds: (now, pick) => panoStrip(s, now, pick), lookAround: () => s.setTool('move'), open: (page) => prep!.open(page) });
+  registerImportPage(); registerPacksPage(); registerSkyPages(s, notice);
   s.packs.onPacks(() => { if (drawer.id === 'pieces') drawer.redraw(); }); // a piece's picture arrived
   watchLibrary(drawer);
   void s.loaded.then(() => prep?.refresh());

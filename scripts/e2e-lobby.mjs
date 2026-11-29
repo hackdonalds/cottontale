@@ -79,7 +79,8 @@ const chrome = (page) => page.evaluate(() => {
   const bad = [];
   for (const e of document.querySelectorAll('#app .dock, #app .drawer:not([hidden])')) { const r = e.getBoundingClientRect(); if (r.left < 0 || r.top < 0 || r.right > innerWidth + 0.5 || r.bottom > innerHeight + 0.5) bad.push(`${e.className} off-screen`); }
   for (const b of document.querySelectorAll('#app button')) { const r = b.getBoundingClientRect(); if (b.offsetParent && (r.width < 43.5 || r.height < 43.5)) bad.push(`small target ${b.dataset.slot || b.title || b.textContent} ${Math.round(r.width)}x${Math.round(r.height)}`); }
-  for (const b of document.querySelectorAll('#app .drawer:not([hidden]) :is(button, input, select)')) { const r = b.getBoundingClientRect(); if (r.width && (r.right > innerWidth + 0.5 || r.left < -0.5)) bad.push(`${b.textContent} sticks out sideways`); }
+  const scrolls = (el) => { for (let p = el.parentElement; p; p = p.parentElement) if (/auto|scroll/.test(getComputedStyle(p).overflowX) && p.scrollWidth > p.clientWidth) { const q = p.getBoundingClientRect(); return q.left >= -0.5 && q.right <= innerWidth + 0.5; } return false; }; // (a row that scrolls sideways holds more than it shows)
+  for (const b of document.querySelectorAll('#app .drawer:not([hidden]) :is(button, input, select)')) { const r = b.getBoundingClientRect(); if (r.width && (r.right > innerWidth + 0.5 || r.left < -0.5) && !scrolls(b)) bad.push(`${b.textContent} sticks out sideways`); }
   if (document.querySelectorAll('#app .dock .slot').length > 6) bad.push('more than six slots');
   if (document.documentElement.scrollWidth > innerWidth) bad.push('the page scrolls sideways');
   const d = document.querySelector('#app .drawer:not([hidden])'), dock = document.querySelector('#app .dock').getBoundingClientRect();

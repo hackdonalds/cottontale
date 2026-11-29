@@ -1,0 +1,17 @@
+{
+ "v": 1,
+ "id": "misty_pines",
+ "name": "Misty pines",
+ "credit": "Greg Zaal, Poly Haven (CC0)",
+ "file": "misty_pines.webp",
+ "thumb": "misty_pines-thumb.webp",
+ "tile": "misty_pines-ground.webp",
+ "tileSize": 2.5,
+ "turn": 0,
+ "height": 10,
+ "exposure": 1,
+ "light": "day",
+ "sky": "#f1f1f1",
+ "horizon": "#dadad2",
+ "ground": "#938e4c"
+}

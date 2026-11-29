@@ -8,15 +8,14 @@
   "season": "autumn",
   "glow": 1.5,
   "amb": "battle",
-  "world": "mountains",
+  "world": "kiara_1_dawn",
   "light": {
    "bg": "#0d0c0c",
    "sun": "#d98a62",
    "sunI": 1.9,
    "hemi": "#8c8a94",
    "hemiI": 0.5,
-   "spill": 0.34,
-   "top": "#231d22"
+   "spill": 0.34
   },
   "fog": {
    "color": "#141212",

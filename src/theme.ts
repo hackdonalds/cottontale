@@ -12,7 +12,7 @@
 import { parsePreset, type Preset } from './gen';
 import { parseLands, type Lands } from './lands';
 import { parseSounds, type SoundBank } from './sound';
-import { isWorld, type WorldId } from './world';
+import { TABLE, isPanoId } from './panorama';
 
 export const SKY_IDS = ['day', 'dusk', 'night'] as const;
 export const SEASON_IDS = ['summer', 'spring', 'autumn', 'winter'] as const;
@@ -23,19 +23,18 @@ export const MAX_PIECES = 24;
 /**
  * The light of a sky, for a theme that wants its own instead of the named one: the dark behind
  * the table, the sun (colour, strength), the light from all around (colour, strength), how far
- * fire and magic spill into the picture, and how much of the room polished things reflect;
- * and the sky over the world around the table (`top` overhead, `horizon` where the land meets it).
+ * fire and magic spill into the picture, and how much of the room polished things reflect.
  * Whatever a theme leaves out is taken from its named sky (`SKIES` in board.ts).
  */
-export interface Light { bg?: string; top?: string; horizon?: string; sun?: string; sunI?: number; hemi?: string; hemiI?: number; spill?: number; sheen?: number }
+export interface Light { bg?: string; sun?: string; sunI?: number; hemi?: string; hemiI?: number; spill?: number; sheen?: number }
 /** Haze over the table: where it starts and where nothing shows through, in cells from the eye. No colour = the dark behind the table. */
 export interface Fog { color?: string; near: number; far: number }
 /** The finished picture's grade (see look.ts). `warmth` 1 is warm lights over cool shadows, 0 neutral, below 0 the other way round. */
 export interface Grade { sat?: number; warmth?: number; contrast?: number; vignette?: number }
 /** The table's dice: body and number colour, and how they catch the light. What is left out stays as it was (the thrower's colour, plain plastic). */
 export interface DiceLook { body?: string; ink?: string; rough?: number; metal?: number }
-/** `light`, `fog` and `grade` are the theme's own look; without them the named sky is all there is. `world` is the land around the table that suits it (world.ts). */
-export interface Mood { sky: typeof SKY_IDS[number]; season: typeof SEASON_IDS[number]; glow: number; amb: string; world?: WorldId; light?: Light; fog?: Fog; grade?: Grade }
+/** `light`, `fog` and `grade` are the theme's own look; without them the named sky is all there is. `world` is the panorama round the table that suits it, or `table` (panorama.ts). */
+export interface Mood { sky: typeof SKY_IDS[number]; season: typeof SEASON_IDS[number]; glow: number; amb: string; world?: string; light?: Light; fog?: Fog; grade?: Grade }
 export interface Pieces { blocks: string[]; props: string[]; minis: string[] }
 export interface GameTheme {
   /** The format this was written in. A reader ignores themes from a format it does not know. */
@@ -99,14 +98,14 @@ export function parseTheme(raw: unknown, known: Known): GameTheme | null {
   const p = (r.pieces && typeof r.pieces === 'object' ? r.pieces : {}) as Record<string, unknown>;
   const glow = typeof m.glow === 'number' && Number.isFinite(m.glow) ? Math.min(2, Math.max(0, Math.round(m.glow * 4) / 4)) : 1;
   const amb = text(m.amb, 24), gen = text(r.gen, 24);
-  const light = fields<Light>(m.light, ['bg', 'top', 'horizon', 'sun', 'hemi'], [['sunI', 0, 8], ['hemiI', 0, 3], ['spill', 0, 1], ['sheen', 0, 1]]);
+  const light = fields<Light>(m.light, ['bg', 'sun', 'hemi'], [['sunI', 0, 8], ['hemiI', 0, 3], ['spill', 0, 1], ['sheen', 0, 1]]);
   const haze = fog(m.fog);
   const grade = fields<Grade>(m.grade, [], [['sat', 0, 1.5], ['warmth', -1, 2], ['contrast', 0, 1], ['vignette', 0, 1.5]]);
   const dice = fields<DiceLook>(r.dice, ['body', 'ink'], [['rough', 0, 1], ['metal', 0, 1]]);
   const t: GameTheme = {
     v: THEME_FORMAT, id, name,
     icon: [...text(r.icon, 16)].slice(0, 4).join('') || '🎲',
-    mood: { sky: pick(m.sky, SKY_IDS), season: pick(m.season, SEASON_IDS), glow, amb: known.amb(amb) ? amb : 'off', ...(isWorld(m.world) && { world: m.world }), ...(light && { light }), ...(haze && { fog: haze }), ...(grade && { grade }) },
+    mood: { sky: pick(m.sky, SKY_IDS), season: pick(m.season, SEASON_IDS), glow, amb: known.amb(amb) ? amb : 'off', ...((m.world === TABLE || isPanoId(m.world)) && { world: m.world as string }), ...(light && { light }), ...(haze && { fog: haze }), ...(grade && { grade }) },
     pieces: { blocks: ids(p.blocks, known.block), props: ids(p.props, known.prop), minis: ids(p.minis, known.mini) },
     gen: known.gen(gen) ? gen : '',
     ...(dice && { dice }),

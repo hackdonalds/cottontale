@@ -1,0 +1,22 @@
+{
+ "v": 1,
+ "id": "snowy_field",
+ "name": "Snowfield",
+ "credit": "Andreas Mischok, Poly Haven (CC0)",
+ "file": "snowy_field.webp",
+ "thumb": "snowy_field-thumb.webp",
+ "tile": "snowy_field-ground.webp",
+ "tileSize": 2.5,
+ "turn": 0,
+ "height": 14,
+ "exposure": 1,
+ "light": "day",
+ "sun": [
+  0.75,
+  0.376,
+  0.544
+ ],
+ "sky": "#34517f",
+ "horizon": "#66676d",
+ "ground": "#afb2bf"
+}

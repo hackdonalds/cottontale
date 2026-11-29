@@ -1,0 +1,22 @@
+{
+ "v": 1,
+ "id": "autumn_forest_04",
+ "name": "Autumn wood",
+ "credit": "Alexander Scholten, Poly Haven (CC0)",
+ "file": "autumn_forest_04.webp",
+ "thumb": "autumn_forest_04-thumb.webp",
+ "tile": "autumn_forest_04-ground.webp",
+ "tileSize": 2.5,
+ "turn": 0,
+ "height": 10,
+ "exposure": 1,
+ "light": "day",
+ "sun": [
+  0.8,
+  0.142,
+  0.584
+ ],
+ "sky": "#e6e8ea",
+ "horizon": "#d0beab",
+ "ground": "#b08772"
+}

@@ -121,7 +121,9 @@ for (const [label, viewport] of [['portrait', { width: 360, height: 640 }], ['la
       const r = b.getBoundingClientRect();
       if (b.offsetParent && (r.width < 43.5 || r.height < 43.5)) bad.push(`small target ${b.dataset.slot || b.title} ${Math.round(r.width)}x${Math.round(r.height)}`);
     }
-    for (const b of document.querySelectorAll('#app .drawer:not([hidden]) :is(button, input, select)')) { const r = b.getBoundingClientRect(); if (r.width && (r.right > innerWidth + 0.5 || r.left < -0.5)) bad.push(`${b.textContent || b.placeholder} sticks out sideways`); }
+    // (A row that scrolls sideways, as the strip of panoramas does, holds more than it shows: what is past its edge is scrolled to, not cut off.)
+    const scrolls = (el) => { for (let p = el.parentElement; p; p = p.parentElement) if (/auto|scroll/.test(getComputedStyle(p).overflowX) && p.scrollWidth > p.clientWidth) { const q = p.getBoundingClientRect(); return q.left >= -0.5 && q.right <= innerWidth + 0.5; } return false; };
+    for (const b of document.querySelectorAll('#app .drawer:not([hidden]) :is(button, input, select)')) { const r = b.getBoundingClientRect(); if (r.width && (r.right > innerWidth + 0.5 || r.left < -0.5) && !scrolls(b)) bad.push(`${b.textContent || b.placeholder} sticks out sideways`); }
     for (const s of document.querySelectorAll('#app .dock .slot span')) if (s.scrollWidth > s.clientWidth + 1) bad.push(`label cut off: ${s.textContent}`);
     for (const i of document.querySelectorAll('input, textarea')) if (i.offsetParent && parseFloat(getComputedStyle(i).fontSize) < 16) bad.push(`input ${i.id} under 16px`);
     if (document.documentElement.scrollWidth > innerWidth || document.body.scrollWidth > innerWidth) bad.push('the page scrolls sideways');
@@ -419,7 +421,9 @@ for (const [label, viewport] of [['portrait', { width: 360, height: 640 }], ['la
   await p.evaluate(() => window.__ct.ui.notice.clear());
   await slot('table');
   await fits('play, menu', null);
-  await p.tap('.drawer button:has-text("Night")');
+  await p.tap('.drawer .pano[data-pano="table"]'); // a panorama brings its own light: the sky is the bare table's
+  await settle();
+  await p.tap('.drawer .chips button:text-is("Night")');
   await settle();
   assert(await get('at:sky') === 'night', 'the Menu changes the sky in one tap');
   const once = await p.evaluate(() => { const t = [...document.querySelectorAll('.drawer button')].map((b) => b.textContent.trim()).filter(Boolean); return ['Photo', 'New scene', 'Invite someone', 'Night'].filter((n) => t.filter((x) => x === n).length !== 1); });

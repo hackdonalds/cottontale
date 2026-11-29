@@ -1,0 +1,22 @@
+{
+ "v": 1,
+ "id": "alps_field",
+ "name": "Alpine valley",
+ "credit": "Andreas Mischok, Poly Haven (CC0)",
+ "file": "alps_field.webp",
+ "thumb": "alps_field-thumb.webp",
+ "tile": "alps_field-ground.webp",
+ "tileSize": 2.5,
+ "turn": 0,
+ "height": 14,
+ "exposure": 1,
+ "light": "day",
+ "sun": [
+  0.599,
+  0.67,
+  0.437
+ ],
+ "sky": "#a4c2dd",
+ "horizon": "#86887a",
+ "ground": "#959861"
+}

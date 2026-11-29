@@ -513,20 +513,24 @@ await section('atmosphere', async () => {
     await chip(name);
     await a.waitForTimeout(350);
   }
+  // The sky is the bare table's: a panorama brings its own light (below).
+  await a.click('#app .drawer .panos .pano[data-pano="table"]');
   await chip('Night');
   const playing = await a.evaluate(() => window.__ct.sound.playing);
   assert(await ok(b, () => window.__ct.store.get('at:amb') === 'rain' && window.__ct.store.get('at:sky') === 'night') && ['rain', 'off'].includes(playing), `sky and soundscape, picked in the Menu, are shared (this device is playing: ${playing})`);
-  // The world around the table: one tap, shared, and drawn (land out to the horizon, under its own sky).
-  await chip('Coast');
-  assert(await ok(b, () => { const { store, board } = window.__ct; return store.get('at:world') === 'sea' && board.worldId === 'sea' && board.worldView.water.visible && board.worldView.land.visible; }),
-    'the world around the table, picked in the Menu, is shared and drawn');
-  await chip('Table');
-  assert(await ok(b, () => { const { board } = window.__ct; return board.worldId === 'table' && !board.worldView.land.visible && board.fieldSig === 'wood'; }), 'the plain table has no land around it, and its wood back');
+  // The world round the table: a panorama, one tap on its card, shared, drawn, and lighting the scene.
+  const world = (id) => a.click(`#app .drawer .panos .pano[data-pano="${id}"]`);
+  await world('alps_field');
+  assert(await ok(b, () => { const { store, board } = window.__ct, u = board.worldView.mesh.material.uniforms; return store.get('at:world') === 'alps_field' && board.world?.id === 'alps_field' && board.worldView.mesh.visible && u.uLoaded.value === 1 && u.uTiled.value === 1 && board.ground.material.type === 'ShadowMaterial'; }),
+    'a panorama picked in the Menu is shared, drawn round the table with its ground under it, and the table top only takes shadows');
+  assert(await a.evaluate(() => !document.querySelector('#app .drawer .chips button[aria-pressed]:is(:text-is("Day"), :text-is("Dusk"))') && ![...document.querySelectorAll('#app .drawer .hint')].some((x) => x.textContent === 'Sky')), 'under a panorama the Menu offers no sky: the photo brings its own light');
+  await world('table');
+  assert(await ok(b, () => { const { board } = window.__ct; return board.world === null && !board.worldView.mesh.visible && board.ground.material.type === 'MeshStandardMaterial'; }), 'the bare table has no world round it, and its wood back');
   await closeDrawer(a);
   // A theme: one tap sets the whole mood for everyone and brings its pieces to the front of the library.
   const tapTheme = async (id) => { await openPage(a, A, 'Theme'); await a.click(`#prepBody .card[data-theme="${id}"]`); };
   await tapTheme('vampire');
-  assert(await ok(b, () => { const s = window.__ct.store; return s.get('at:theme')?.id === 'vampire' && s.get('at:sky') === 'night' && s.get('at:season') === 'winter' && s.get('at:amb') === 'crypt' && s.get('at:world') === 'hills'; })
+  assert(await ok(b, () => { const s = window.__ct.store; return s.get('at:theme')?.id === 'vampire' && s.get('at:sky') === 'night' && s.get('at:season') === 'winter' && s.get('at:amb') === 'crypt' && s.get('at:world') === 'dikhololo_night'; })
     && await ok(a, () => document.querySelector('#prepBody .card.on')?.dataset.theme === 'vampire'), 'picking a theme in Prep → Theme sets sky, season and soundscape for the board');
   await leavePrep(a);
   // The vampires' soundscape is a recipe the theme carries, not one of the app's: it is offered by its own name and played, on every device.
@@ -537,6 +541,8 @@ await section('atmosphere', async () => {
     `a theme's own soundscape is listed and plays (this device is playing: ${crypt.playing})`);
   await a.evaluate(() => { for (const fx of ['clack', 'thud', 'ping', 'emote:cheer', 'emote:shrug']) window.__ct.sound[fx.startsWith('emote') ? 'emote' : fx](fx.includes(':') ? fx.split(':')[1] : 0.5); });
   // The theme's own look is data too: its light, haze, grade and dice reach everyone (the grade only where the finished look is drawn).
+  // Its light and haze are for the bare table (a panorama lights the scene itself): stand the board on it.
+  await a.evaluate(() => window.__ct.session.setWorld('table'));
   const lookOf = (page) => page.evaluate(() => {
     const { board } = window.__ct, u = board.look?.grade.uniforms;
     return { near: board.scene.fog.near, fog: board.scene.fog.color.getHexString(), sun: board.sun.intensity, sat: u ? u.uSat.value : null, dice: board.dice.look };

@@ -82,7 +82,8 @@ for (const label of ['portrait', 'landscape'].filter((l) => !process.env.E2E_ONL
       const r = b.getBoundingClientRect();
       if (seen(b) && b.offsetParent && (r.width < 43.5 || r.height < 43.5)) bad.push(`small target ${b.dataset.slot || b.id || b.title || b.textContent.trim().slice(0, 20)} ${Math.round(r.width)}x${Math.round(r.height)}`);
     }
-    for (const b of document.querySelectorAll('#app .drawer:not([hidden]) :is(button, input, select)')) { const r = b.getBoundingClientRect(); if (r.width && (r.right > innerWidth + 0.5 || r.left < -0.5)) bad.push(`${b.textContent || b.placeholder} sticks out sideways`); }
+    const scrolls = (el) => { for (let p = el.parentElement; p; p = p.parentElement) if (/auto|scroll/.test(getComputedStyle(p).overflowX) && p.scrollWidth > p.clientWidth) { const q = p.getBoundingClientRect(); return q.left >= -0.5 && q.right <= innerWidth + 0.5; } return false; }; // (a row that scrolls sideways holds more than it shows)
+    for (const b of document.querySelectorAll('#app .drawer:not([hidden]) :is(button, input, select)')) { const r = b.getBoundingClientRect(); if (r.width && (r.right > innerWidth + 0.5 || r.left < -0.5) && !scrolls(b)) bad.push(`${b.textContent || b.placeholder} sticks out sideways`); }
     for (const i of document.querySelectorAll('input, textarea, select')) if (seen(i) && i.type !== 'range' && i.type !== 'file' && i.type !== 'color' && i.type !== 'checkbox' && parseFloat(getComputedStyle(i).fontSize) < 16) bad.push(`input ${i.id || i.getAttribute('aria-label') || i.placeholder} under 16px`);
     if (document.documentElement.scrollWidth > innerWidth || document.body.scrollWidth > innerWidth) bad.push('the page scrolls sideways');
     return bad;
@@ -477,7 +478,7 @@ for (const label of ['portrait', 'landscape'].filter((l) => !process.env.E2E_ONL
   await p.waitForSelector('.card[data-theme="pirate"]');
   await settle(300);
   const page = await p.evaluate(() => ({ title: document.querySelector('#prepTitle').textContent, app: getComputedStyle(document.querySelector('#app')).display, shown: !document.querySelector('#prepPages').hidden, focus: document.activeElement?.id }));
-  assert(rows.join() === 'Theme,Packs,Import,Rules,Sound' && page.title === 'Theme' && page.app === 'none' && page.shown && page.focus === 'prepTitle', `Table lists the pages for getting a table ready, and one opens full-screen, in place of the dock ${JSON.stringify({ rows, page })}`);
+  assert(rows.join() === 'Theme,Around the table,Packs,Import,Rules,Sound' && page.title === 'Theme' && page.app === 'none' && page.shown && page.focus === 'prepTitle', `Table lists the pages for getting a table ready, and one opens full-screen, in place of the dock ${JSON.stringify({ rows, page })}`);
   await p.tap('.card[data-theme="pirate"]');
   await p.waitForFunction(() => window.__ct.store.get('at:theme')?.id === 'pirate' && document.querySelector('.card.on')?.dataset.theme === 'pirate');
   bad = await layout();
@@ -488,7 +489,7 @@ for (const label of ['portrait', 'landscape'].filter((l) => !process.env.E2E_ONL
   await settle(300);
   bad = await layout();
   const prep = await p.evaluate(() => ({ rows: [...document.querySelectorAll('.prepRow b')].map((b) => b.textContent), now: document.querySelector('.prepRow[data-page="theme"] em')?.textContent, focus: document.activeElement?.id }));
-  assert(prep.rows.join() === 'Theme,Packs,Import,Rules,Sound' && /Pirates/.test(prep.now ?? '') && prep.focus === 'prepTitle' && !bad.length, `Back from a page is the list of pages, which says what the table has ${JSON.stringify(prep)} ${bad.join('; ')}`);
+  assert(prep.rows.join() === 'Theme,Around the table,Packs,Import,Rules,Sound' && /Pirates/.test(prep.now ?? '') && prep.focus === 'prepTitle' && !bad.length, `Back from a page is the list of pages, which says what the table has ${JSON.stringify(prep)} ${bad.join('; ')}`);
   await shot('prep');
   await p.tap('.prepRow[data-page="packs"]');
   await p.waitForFunction(() => document.querySelector('#prepTitle').textContent === 'Packs');

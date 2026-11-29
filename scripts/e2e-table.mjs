@@ -66,6 +66,7 @@ const people = await b.evaluate(() => [...document.querySelectorAll('.drawer .pe
 assert(people === 'Ada|Bo (you)', `Table lists who is here (${people})`);
 await rest(b);
 // A press that straddles a sync still clicks: the drawer is not drawn again from under the button.
+await b.evaluate(() => window.__ct.session.setWorld('table')); // the sky chips are the bare table's (a panorama brings its own light)
 await open(b, 'table');
 const night = await b.locator('.drawer button:text-is("Night")').boundingBox();
 await b.mouse.move(night.x + night.width / 2, night.y + night.height / 2);

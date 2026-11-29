@@ -1,0 +1,31 @@
+/* The world round the table (ui/skyPage.ts). Mobile first: the base rules are the portrait phone. */
+
+/* ---- a strip of panorama cards: scrolls sideways, one row, thumb-sized ---- */
+.panos { display: flex; gap: 8px; overflow-x: auto; overscroll-behavior: contain; scrollbar-width: none; padding: 2px 2px 6px; scroll-snap-type: x proximity; }
+.panos::-webkit-scrollbar { display: none; }
+.panos .pano { flex: 0 0 112px; display: flex; flex-direction: column; align-items: stretch; gap: 4px; padding: 0 0 6px; min-height: 88px; overflow: hidden; scroll-snap-align: start; font-size: 13px; font-weight: 600; }
+.panos .pano i { display: block; height: 58px; background: #3a4a5a; }
+.panos .pano i.wood { background: repeating-linear-gradient(90deg, #2e2119 0 22px, #352619 22px 23px), #2e2119; }
+.panos .pano.make i { display: grid; place-items: center; font-style: normal; font-size: 30px; font-weight: 300; background: rgba(255, 255, 255, .06); }
+.panos .pano span { padding: 0 6px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-align: center; }
+.panos .pano.on { box-shadow: 0 0 0 2px var(--acc); }
+#prepBody .panos { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); overflow: visible; }
+#prepBody .panos .pano { flex: none; }
+#prepBody .panos .pano i { height: 72px; }
+.hint.small { font-size: 12px; opacity: .6; }
+
+/* ---- make your own: a panel over the lower part of the screen, the table above it showing the world ---- */
+#prepBody > #sky { pointer-events: auto; align-self: stretch; width: auto; max-width: none; max-height: 52%; margin: 0 8px 8px; display: flex; flex-direction: column; gap: 8px; min-height: 0; padding: 10px; background: #2b211b; border-radius: 14px; overflow: hidden; }
+#sky .skyBody { flex: 1; min-height: 0; overflow: hidden auto; overscroll-behavior: contain; display: flex; flex-direction: column; gap: 6px; }
+#sky .skyBody > * { flex: none; }
+#sky .slider span { flex: 0 0 6.2em; }
+#sky .slider output { flex: 0 0 2.6em; text-align: right; font-size: 13px; opacity: .8; font-variant-numeric: tabular-nums; }
+#sky .skyName { min-height: var(--tap); font-size: 16px; }
+#sky .tedSeg { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 6px; }
+#sky .skyDo { flex: none; }
+#sky .skyDo .primary { flex: 1; }
+
+/* ---- a phone on its side, and large screens: the panel stands beside the table ---- */
+@media (orientation: landscape) and (max-height: 700px), (min-width: 900px) and (min-height: 521px) {
+  #prepBody > #sky { width: min(380px, 48%); max-height: none; align-self: stretch; margin: 8px 8px 8px auto; }
+}

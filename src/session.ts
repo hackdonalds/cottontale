@@ -30,7 +30,8 @@ import { pour } from './pour';
 import { MAX_BLAST, blast, fellLine, shove, type Fall } from './forces';
 import { AREA_MAX, areaKeys, boundsOf, kindOf } from './pick';
 import { authority } from './system';
-import { worldOf } from './world';
+import { Skies } from './skies';
+import { TABLE, worldOf, type Panorama } from './panorama';
 import type { SystemUI } from './ui/sheet';
 
 export const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);
@@ -233,6 +234,8 @@ export async function startSession({ canvas, name, code, relays, color: myColor,
   // The table's own sounds (src/sounds.ts): recordings come out of the file store, and only on devices with sound on.
   const tableSounds = new TableSounds({ store, sound, blobs, full, send: (m) => void net.send(m) });
   packs.initPacks({ store, blobs, me: meId, full });
+  /** The panoramas a board can stand in (presets, and the table's own). */
+  const skies = new Skies({ store, blobs, changed: () => later() });
 
   function who(from: string): string { return `<b style="color:${net.colorOf(from)}">${esc(net.nameOf(from))}</b>`; }
   const meTag = `<b style="color:${myColor}">${esc(name)}</b>`;
@@ -736,11 +739,34 @@ export async function startSession({ canvas, name, code, relays, color: myColor,
   const loaded = Promise.all([loadSounds('./sounds').then(addSounds), loadPresets('./gens', knownPiece).then(addPresets)])
     .then(() => { sound.refresh(); later(); return loadThemes('./themes', known); })
     .then((list) => { gameThemes = list; later(); });
+  void skies.load().then(() => later());
   const themesOffered = (): GameTheme[] => {
     const offered = [...gameThemes], own = gameTheme();
     if (own && !offered.some((t) => t.id === own.id)) offered.push(own); // a theme the table brought with it
     return offered;
   };
+  // ---- the world round the table ----
+
+  /** The panorama (or bare table) the board shows: its own choice, else its theme's, else the default. */
+  const worldNow = (): string => worldOf(atmo(store, 'world', null), gameTheme()?.mood.world, skies.known);
+  /** Set by the make-your-own page while it shows one that is not saved yet: the board shows that instead. */
+  let worldPreview: { p: Panorama | null; url: string | null; tile: string | null } | null = null;
+  function showWorld(): void {
+    if (worldPreview) { board.setWorld(worldPreview.p, worldPreview.url, worldPreview.tile); return; }
+    const p = skies.get(worldNow());
+    board.setWorld(p, p && skies.url(p, board.tier === 'fast' || board.weak), p && skies.tile(p));
+  }
+  /** Stand this board in a panorama (or `table`). */
+  function setWorld(id: string): void {
+    if (!full() || (id !== TABLE && !skies.known(id))) return;
+    setAtmo(store, 'world', id);
+  }
+  /** Show a panorama on this device only, until called with nothing. */
+  function previewWorld(p?: Panorama | null, url: string | null = null, tile: string | null = null): void {
+    worldPreview = p === undefined ? null : { p, url, tile };
+    showWorld();
+  }
+
   /** Take a theme up, or (given the one the board has) let go of it. */
   function pickTheme(t: GameTheme): void {
     if (!full()) return;
@@ -807,7 +833,7 @@ export async function startSession({ canvas, name, code, relays, color: myColor,
     const l = setting(store, 'los', false);
     if (l !== los) { los = l; board.refresh(); }
     board.setGlow(atmo(store, 'glow', 1));
-    board.setWorld(worldOf(atmo(store, 'world', null), gameTheme()?.mood.world));
+    showWorld();
     const sky = atmo<Sky>(store, 'sky', 'day'), look = themeLook(gameTheme(), sky);
     board.setSky(sky, look.light, look.fog);
     board.setGrade(look.grade);
@@ -1107,7 +1133,7 @@ export async function startSession({ canvas, name, code, relays, color: myColor,
     // boards
     here: () => here, boardList, boardName, activeBoard, newBoard, renameBoard, lookAtBoard, bringEveryone, deleteBoard,
     // atmosphere and themes
-    known, gameTheme, themesOffered, pickTheme, setSound, local, setLocal, setTier,
+    known, gameTheme, themesOffered, pickTheme, skies, worldNow, setWorld, previewWorld, setSound, local, setLocal, setTier,
     // scenes and the whole table
     gen: { get opts() { return genOpts; }, set opts(o: GenOpts) { genOpts = o; later(); }, get recent() { return genRecent; }, presets, presetOf, presetFor, scene: sceneRec, build: buildScene, reroll, refurnish, lockRoom, newSeed },
     starterScene, emptyBoard, clearBoard, exportTable, importTable, slabCode, loadSlab,
