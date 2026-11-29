@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { blast, fellLine, heading, land, restY, shove } from './forces';
+import { blast, fellLine, heading, land, restY, shove, walkPath } from './forces';
 import { ek, type MiniVal } from './rules';
 import { Store } from './store';
 
@@ -48,8 +48,8 @@ describe('shove', () => {
     const s = new Store('a');
     floor(s, 0, 4, 0, 4);
     s.set('m:a', mini(2, 1, 2));
-    expect(shove(s, 'a', 1, 0, true)).toEqual({ edits: [['m:a', mini(3, 1, 2)]], falls: [] });
-    expect(shove(s, 'a', -1, -1, true)!.edits[0][1]).toEqual(mini(1, 1, 1));
+    expect(shove(s, 'a', 1, 0, true)).toEqual({ edits: [['m:a', mini(3, 1, 2, { pu: 1 })]], falls: [] });
+    expect(shove(s, 'a', -1, -1, true)!.edits[0][1]).toEqual(mini(1, 1, 1, { pu: 1 })); // (marked as pushed: drawn thrown, not walking)
     expect(shove(s, 'a', 0, 0, true)).toBeNull();
     expect(shove(s, 'nobody', 1, 0, true)).toBeNull();
   });
@@ -83,9 +83,9 @@ describe('shove', () => {
     for (let y = 1; y <= 4; y++) s.set(`b:0,${y},0`, { i: 'stone' });
     s.set('b:1,1,0', { i: 'stone' });
     s.set('m:a', mini(0, 5, 0, { n: 'Goblin' }));
-    expect(shove(s, 'a', 1, 0, true)).toEqual({ edits: [['m:a', mini(1, 2, 0, { n: 'Goblin', d: true })]], falls: [{ id: 'a', cells: 3 }] });
+    expect(shove(s, 'a', 1, 0, true)).toEqual({ edits: [['m:a', mini(1, 2, 0, { n: 'Goblin', d: true, pu: 1 })]], falls: [{ id: 'a', cells: 3 }] });
     s.set('m:a', mini(1, 2, 0));
-    expect(shove(s, 'a', 1, 0, true)).toEqual({ edits: [['m:a', mini(2, 1, 0)]], falls: [{ id: 'a', cells: 1 }] });
+    expect(shove(s, 'a', 1, 0, true)).toEqual({ edits: [['m:a', mini(2, 1, 0, { pu: 1 })]], falls: [{ id: 'a', cells: 1 }] });
     // It cannot be pushed up a step, or off onto someone standing below.
     expect(shove(s, 'a', -1, 0, true)).toBeNull();
     s.set('m:a', mini(1, 2, 0));
@@ -98,7 +98,7 @@ describe('shove', () => {
     floor(s, 0, 2, 0, 0);
     s.set('b:0,1,0', { i: 'stone' });
     s.set('m:a', mini(0, 2, 0, { e: 2 }));
-    expect(shove(s, 'a', 1, 0, true)).toEqual({ edits: [['m:a', mini(1, 1, 0, { e: 3 })]], falls: [] });
+    expect(shove(s, 'a', 1, 0, true)).toEqual({ edits: [['m:a', mini(1, 1, 0, { e: 3, pu: 1 })]], falls: [] });
   });
 
   it('keeps hidden minis and fog secret from players', () => {
@@ -199,5 +199,42 @@ describe('heading', () => {
     expect(heading(2, 2, 2.5, -3)).toEqual([0, -1]);
     expect(heading(2, 2, 0.5, 4.5)).toEqual([-1, 1]);
     expect(heading(2, 2, -4, 2.2)).toEqual([-1, 0]);
+  });
+});
+
+describe('walking between tiles', () => {
+  it('goes the shortest way on foot, corner steps and all', () => {
+    const s = new Store('a');
+    floor(s, 0, 9, 0, 9);
+    expect(walkPath(s, [1, 1, 1], [1, 1, 1])).toEqual([[1, 1, 1], [1, 1, 1]]);
+    const p = walkPath(s, [1, 1, 1], [4, 1, 3])!;
+    expect(p[0]).toEqual([1, 1, 1]);
+    expect(p.at(-1)).toEqual([4, 1, 3]);
+    expect(p.length).toBe(4); // two corner steps and one straight
+    for (let i = 1; i < p.length; i++) expect(Math.max(Math.abs(p[i][0] - p[i - 1][0]), Math.abs(p[i][2] - p[i - 1][2]))).toBe(1);
+  });
+  it('goes round a wall, through a doorway, never through a window or a block', () => {
+    const s = new Store('a');
+    floor(s, 0, 9, -12, 20);
+    for (let z = -12; z <= 20; z++) s.set(ek(5, 1, z, 'w'), { i: z === 7 ? 'walldoor' : z === 3 ? 'wallwin' : 'wall' }); // between x = 4 and 5, longer than a walk looks
+    const p = walkPath(s, [3, 1, 3], [6, 1, 3])!;
+    const crossing = p.findIndex((c, i) => i > 0 && p[i - 1][0] === 4 && c[0] === 5);
+    expect(crossing).toBeGreaterThan(0);
+    expect(p[crossing][2]).toBe(7); // the doorway
+    expect(p[crossing - 1][2]).toBe(7); // straight through it, not round its corner
+    s.set(ek(5, 1, 7, 'w'), { i: 'wall' });
+    expect(walkPath(s, [3, 1, 3], [6, 1, 3])).toBeNull(); // shut in: no way to find
+    s.set('b:2,1,2', { i: 'stone' }); s.set('b:2,2,2', { i: 'stone' }); // a pillar two high
+    expect(walkPath(s, [1, 1, 2], [3, 1, 2])!.some(([x, , z]) => x === 2 && z === 2)).toBe(false);
+  });
+  it('climbs and comes down a bank of one, and not a cliff', () => {
+    const s = new Store('a');
+    floor(s, 0, 9, -12, 20);
+    for (let z = -12; z <= 20; z++) s.set(`b:5,1,${z}`, { i: 'stone' }); // a ridge one high
+    const p = walkPath(s, [3, 1, 4], [7, 1, 4])!;
+    expect(p.find(([x]) => x === 5)?.[1]).toBe(2); // up onto it
+    expect(p.at(-1)).toEqual([7, 1, 4]);
+    for (let z = -12; z <= 20; z++) s.set(`b:5,2,${z}`, { i: 'stone' }); // two high: a wall of rock
+    expect(walkPath(s, [3, 1, 4], [7, 1, 4])).toBeNull();
   });
 });

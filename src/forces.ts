@@ -53,6 +53,78 @@ function passable(store: Store, y: number, x: number, z: number, sx: number, sz:
     || (open(store, y, x, z, x, z + sz) && open(store, y, x, z + sz, x + sx, z + sz));
 }
 
+// ---- walking ---------------------------------------------------------------------------
+
+/** The most cells a walk looks through for a way round, and how far past the two ends it may go. */
+const WALK_CAP = 2500, WALK_PAD = 8;
+type Cell = [x: number, y: number, z: number];
+
+/** Where a body standing at (x, y, z) is after one step (sx, sz): up a bank of one, down at most one, never through a wall. Null: it cannot. */
+function stride(store: Store, x: number, y: number, z: number, sx: number, sz: number): number | null {
+  const wall = (yy: number, ax: number, az: number, bx: number, bz: number) => { const e = store.get<EdgeVal>(edgeBetween(yy, ax, az, bx, bz)); return !!e && !!EDGES[e.i] && e.i !== 'walldoor'; };
+  const level = (nx: number, nz: number): number | null => {
+    if (solid(store, nx, y, nz)) return !solid(store, nx, y + 1, nz) && !solid(store, x, y + 1, z) ? y + 1 : null;
+    const ny = restY(store, nx, y, nz);
+    return y - ny > 1 ? null : ny;
+  };
+  if (!sx || !sz) return wall(y, x, z, x + sx, z + sz) ? null : level(x + sx, z + sz);
+  // Round a corner only on the level, and only where both ways round are open.
+  const a = !wall(y, x, z, x + sx, z) && level(x + sx, z) === y && !wall(y, x + sx, z, x + sx, z + sz);
+  const b = !wall(y, x, z, x, z + sz) && level(x, z + sz) === y && !wall(y, x, z + sz, x + sx, z + sz);
+  return a && b && level(x + sx, z + sz) === y ? y : null;
+}
+
+/**
+ * The cells a figure walks through to get from one place to another, both ends included:
+ * the shortest way on foot (corner steps allowed), round walls and blocks, up and down banks of
+ * one. Null if there is none near enough to find: it was put there by hand, and goes straight.
+ */
+export function walkPath(store: Store, from: Cell, to: Cell, cap = WALK_CAP): Cell[] | null {
+  const [fx, fy, fz] = from, [tx, , tz] = to;
+  if (fx === tx && fz === tz) return [from, to];
+  const x0 = Math.min(fx, tx) - WALK_PAD, x1 = Math.max(fx, tx) + WALK_PAD, z0 = Math.min(fz, tz) - WALK_PAD, z1 = Math.max(fz, tz) + WALK_PAD;
+  const key = (x: number, z: number) => `${x},${z}`, h = (x: number, z: number) => { const dx = Math.abs(x - tx), dz = Math.abs(z - tz); return Math.max(dx, dz) + 0.414 * Math.min(dx, dz); };
+  type Node = { x: number; y: number; z: number; g: number; f: number };
+  // The cells still to look from, cheapest first (a binary heap: a long way round stays quick on a phone).
+  const open: Node[] = [];
+  const push = (n: Node) => { open.push(n); for (let i = open.length - 1; i > 0;) { const p = (i - 1) >> 1; if (open[p].f <= open[i].f) break; [open[p], open[i]] = [open[i], open[p]]; i = p; } };
+  const pop = (): Node => {
+    const top = open[0], last = open.pop()!;
+    if (open.length) {
+      open[0] = last;
+      for (let i = 0; ;) { const l = i * 2 + 1, r = l + 1; let m = i; if (l < open.length && open[l].f < open[m].f) m = l; if (r < open.length && open[r].f < open[m].f) m = r; if (m === i) break; [open[m], open[i]] = [open[i], open[m]]; i = m; }
+    }
+    return top;
+  };
+  push({ x: fx, y: fy, z: fz, g: 0, f: h(fx, fz) });
+  const best = new Map<string, number>([[key(fx, fz), 0]]), back = new Map<string, Cell>();
+  let seen = 0;
+  while (open.length && seen++ < cap) {
+    const c = pop();
+    if (c.g > (best.get(key(c.x, c.z)) ?? Infinity)) continue;
+    if (c.x === tx && c.z === tz) {
+      const path: Cell[] = [[c.x, c.y, c.z]];
+      for (let at = back.get(key(c.x, c.z)); at; at = back.get(key(at[0], at[2]))) path.push(at);
+      path.reverse();
+      path[path.length - 1] = to; // where it was put, however the walk thought the ground lay
+      return path;
+    }
+    for (let sx = -1; sx <= 1; sx++) for (let sz = -1; sz <= 1; sz++) {
+      if (!sx && !sz) continue;
+      const nx = c.x + sx, nz = c.z + sz;
+      if (nx < x0 || nx > x1 || nz < z0 || nz > z1) continue;
+      const ny = stride(store, c.x, c.y, c.z, sx, sz);
+      if (ny === null) continue;
+      const g = c.g + (sx && sz ? 1.414 : 1) + Math.abs(ny - c.y) * 0.5, kk = key(nx, nz);
+      if (g >= (best.get(kk) ?? Infinity)) continue;
+      best.set(kk, g);
+      back.set(kk, [c.x, c.y, c.z]);
+      push({ x: nx, y: ny, z: nz, g, f: g + h(nx, nz) });
+    }
+  }
+  return null;
+}
+
 /**
  * Who is on the table as far as the one pushing can tell. Hidden minis exist only for the GM
  * (`all`): a player's shove must neither move them nor be stopped by them, or it would give
@@ -96,6 +168,9 @@ function slide(store: Store, id: string, v: MiniVal, path: [sx: number, sz: numb
   return { v, moved, fell: 0 };
 }
 
+/** Marked as pushed (see `MiniVal.pu`): every device draws it thrown there, not walking. */
+const pushed = (v: MiniVal): MiniVal => ({ ...v, pu: ((v.pu ?? 0) + 1) % 100 });
+
 /** Round half away from zero, so a path to the left mirrors the one to the right. */
 const round = (n: number) => Math.sign(n) * Math.round(Math.abs(n));
 /** `n` single steps along the straight line that heads off in direction (dx, dz). */
@@ -121,7 +196,7 @@ export function shove(store: Store, id: string, sx: number, sz: number, all: boo
   if (!v || (!sx && !sz) || (v.h && !all)) return null;
   const r = slide(store, id, v, [[sx, sz]], crowd(store, all), all);
   if (!r.moved) return null;
-  return { edits: [[`m:${id}`, r.v]], falls: r.fell ? [{ id, cells: r.fell }] : [] };
+  return { edits: [[`m:${id}`, pushed(r.v)]], falls: r.fell ? [{ id, cells: r.fell }] : [] };
 }
 
 /**
@@ -146,6 +221,7 @@ export function blast(store: Store, [cx, cy, cz]: number[], radius: number, all:
     let v = r.v;
     if (dist <= 1 && !v.d && !(v.e ?? 0)) v = { ...v, d: true };
     if (v === before) continue;
+    if (r.moved) v = pushed(v);
     minis.set(id, v);
     out.edits.push([`m:${id}`, v]);
     if (r.fell) out.falls.push({ id, cells: r.fell });

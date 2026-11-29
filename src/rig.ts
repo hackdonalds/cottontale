@@ -10,7 +10,9 @@ import * as THREE from 'three';
 import { clipOf, type Anim, type Verb } from './moves';
 
 export type RigState = 'idle' | 'walk' | 'down';
+/** How long two clips blend into each other: at most FADE, and never more than a fifth of a short clip. */
 const FADE = 0.22;
+const fadeOf = (a: THREE.AnimationAction | null) => (a ? Math.min(FADE, a.getClip().duration * 0.2) : FADE);
 
 export class RigPlayer {
   readonly mixer: THREE.AnimationMixer;
@@ -39,20 +41,20 @@ export class RigPlayer {
   private show(to: THREE.AnimationAction | null, once: boolean, now = false): void {
     if (to === this.current) return;
     if (to) {
-      to.enabled = true;
+      // From the start, every time: a clip played before keeps how far it got and that it had finished.
+      if (once || !to.isRunning()) to.reset();
       to.setEffectiveTimeScale(1);
       to.setEffectiveWeight(1);
       to.setLoop(once ? THREE.LoopOnce : THREE.LoopRepeat, once ? 1 : Infinity);
       to.clampWhenFinished = once;
-      if (once || !to.isRunning()) to.time = 0;
       if (once && now) to.time = to.getClip().duration; // already happened: shown as it ends
       to.play();
     }
-    const from = this.current;
-    if (from && to && !now) { from.crossFadeTo(to, FADE, false); this.fading = FADE; }
-    else if (from) { from.stop(); }
+    const from = this.current, fade = Math.min(fadeOf(from), fadeOf(to));
+    if (from && to && !now) { from.crossFadeTo(to, fade, false); this.fading = fade; }
+    else if (from && !now) { from.fadeOut(fade); this.fading = fade; } // back to the pose it was made in, blended
+    else if (from) from.stop();
     this.current = to;
-    if (!to) this.mixer.stopAllAction();
     if (now || !from) this.mixer.update(0); // the pose shows at once, even on a device that holds still
   }
   /** The clip the state plays: -1 for none (idle without one holds the rest pose; a walk without one keeps idling). */
@@ -96,12 +98,17 @@ export class RigPlayer {
   }
   /** Does it have an idle that moves (for the board's ambient frames)? */
   idles(): boolean { return this.state === 'idle' && !this.once && !!this.current && this.current.getClip().duration > 0; }
-  /** Move it on by `dt` seconds. */
+  /** Move it on by `dt` seconds. A moment plays to its last frame, and only then blends back into the state. */
   update(dt: number): void {
     this.mixer.update(dt);
     if (this.fading > 0) this.fading = Math.max(0, this.fading - dt);
     const o = this.once;
-    if (o && o.time >= o.getClip().duration - FADE) { this.once = null; this.toState(); }
+    if (o && (o.time >= o.getClip().duration - 1e-4 || !o.isRunning())) { this.once = null; this.toState(); }
+  }
+  /** How fast the walk plays (1: as made): a figure hurrying over a long way steps faster. */
+  pace(rate: number): void {
+    const w = this.clip('walk');
+    if (w >= 0) this.action(w).setEffectiveTimeScale(Math.max(0.5, Math.min(2.5, rate)));
   }
   dispose(): void { this.mixer.stopAllAction(); this.mixer.uncacheRoot(this.root); }
 }

@@ -4,7 +4,7 @@
 // knocked down, an attack, its own moves from the figure's emotes — while an idle figure costs
 // frames only on Performant.
 //   npm run build && node scripts/e2e-moves.mjs
-import { start, phone, SLOW, SHOTS, WALKER } from './e2e-lib.mjs';
+import { start, phone, hands, SLOW, SHOTS, WALKER } from './e2e-lib.mjs';
 
 const { BLOSSOM, join, assert, finish } = await start({ port: 4540, blossom: true });
 const server = `http://localhost:${BLOSSOM}`;
@@ -68,9 +68,9 @@ assert(shared.geometry && shared.material && shared.bones && shared.shadow, `cop
 // A move: the figure walks there, low to the ground, then idles again.
 await a.evaluate(() => { const s = window.__ct.store; s.set('m:w1', { ...s.get('m:w1'), x: 2, z: 6 }); });
 const walked = await b.evaluate(() => new Promise((done) => {
-  const m = window.__ct.board.minis.get('w1'), seen = new Set(); let top = 0;
-  const look = () => { seen.add(m.rig.state); top = Math.max(top, m.group.position.y); if (m.rig.state === 'idle' && seen.has('walk')) done({ seen: [...seen], top }); else setTimeout(look, 30); };
-  look(); setTimeout(() => done({ seen: [...seen], top, late: true }), 5000);
+  const seen = new Set(); let top = 0, m;
+  const look = () => { m = window.__ct.board.minis.get('w1'); seen.add(m.rig.state); top = Math.max(top, m.group.position.y); if (m.rig.state === 'idle' && seen.has('walk')) done({ seen: [...seen], top }); else setTimeout(look, 30); };
+  look(); setTimeout(() => done({ seen: [...seen], top, late: true }), 25000); // (headless software drawing on a phone screen is slow: a walk can take a while)
 }));
 assert(walked.seen.includes('walk') && !walked.late && walked.top < 0.2, `moved, it walks there (not hopping) and goes back to idling (${JSON.stringify(walked)})`);
 // Knocked down: it plays its fall and stays down, never toppled over as a whole.
@@ -96,6 +96,53 @@ await a.waitForFunction(() => !window.__ct.board.minis.get('w1').rig.busy());
 await a.evaluate(() => { const { board } = window.__ct; board.select('w1'); window.__ct.session.emote('attack'); });
 assert(await played(a) && await a.evaluate(() => window.__ct.board.anims?.every?.((x) => x.clip) ?? true), 'an emote it has a clip for plays the clip');
 await a.evaluate(() => window.__ct.board.select(null));
+
+// ---- walking between tiles: round walls, through a doorway, facing the way; dragged, it waits and then walks; shoved, it is thrown ----
+console.log('walking between tiles');
+await a.evaluate(() => { const s = window.__ct.store; for (let z = -14; z <= 24; z++) s.set(`w:6,0,${z},w`, { i: z === 9 ? 'walldoor' : 'wall' }); });
+await b.waitForFunction(() => window.__ct.store.get('w:6,0,9,w')?.i === 'walldoor' && !window.__ct.board.minis.get('w1').rig.busy());
+/** Where a figure goes, frame by frame, until it has arrived. */
+const trail = (page, id) => page.evaluate((id) => new Promise((done) => {
+  const pts = [];
+  let turned = 0, end = null, walked = false;
+  const look = () => {
+    const m = window.__ct.board.minis.get(id); // (a figure is rebuilt when its label changes: always the one on the table)
+    const p = m.group.position;
+    pts.push([+p.x.toFixed(2), +p.y.toFixed(2), +p.z.toFixed(2)]);
+    turned = Math.max(turned, Math.abs(m.group.rotation.y));
+    if (m.walk) walked = true;
+    if (walked && !m.walk && end === null) end = +(m.turn ?? 0).toFixed(2);
+    if (walked && !m.walk && !m.turn) done({ pts, turned: +turned.toFixed(2), end, state: m.rig.state });
+    else setTimeout(look, 20);
+  };
+  look();
+  setTimeout(() => done({ pts, turned, end, walked, late: true }), 30000);
+}), id);
+const sent = trail(b, 'w1');
+await a.evaluate(() => { const s = window.__ct.store; s.set('m:w1', { ...s.get('m:w1'), x: 8, z: 6 }); });
+const t = await sent;
+const cross = t.pts.findIndex((p, i) => i > 0 && t.pts[i - 1][0] < 6 && p[0] >= 6), at = t.pts[cross];
+assert(!t.late && cross > 0 && at[2] >= 9 && at[2] <= 10 && t.pts.every((p) => p[1] < 0.05) && t.turned > 0.5 && t.state === 'idle' && t.pts.at(-1)[0] === 8.5 && t.pts.at(-1)[2] === 6.5,
+  `sent across a wall, it walks round through the doorway on the ground, turned the way it goes (crossed at z ${at?.[2]}; ${t.pts.length} frames; turned ${t.turned})`);
+// Dragged by its player (a touch aims a little above the finger: it lands on the tile there or the one beyond): it stays on its tile while the finger shows where, then walks there and ends up facing that way.
+const hb = await hands(b);
+await b.evaluate(() => window.__ct.store.set('m:w1', { ...window.__ct.store.get('m:w1'), r: 0 }));
+await b.waitForFunction(() => !window.__ct.board.minis.get('w1').walk && !window.__ct.board.minis.get('w1').turn);
+const from = await hb.miniPt('w1'), to = await hb.at(10.5, 0, 6.5);
+await hb.touch('touchStart', [from]);
+for (let i = 1; i <= 12; i++) { await hb.touch('touchMove', [[from[0] + ((to[0] - from[0]) * i) / 12, from[1] + ((to[1] - from[1]) * i) / 12]]); await b.waitForTimeout(30); }
+await b.waitForTimeout(250 * SLOW);
+const held = await b.evaluate(() => { const m = window.__ct.board.minis.get('w1'), p = m.group.position; return { x: +p.x.toFixed(2), y: +p.y.toFixed(2), z: +p.z.toFixed(2), walking: !!m.walk }; });
+await shot(b, 'drag');
+const dropped = trail(b, 'w1');
+await hb.touch('touchEnd', []);
+const d = await dropped, stored = await b.evaluate(() => window.__ct.store.get('m:w1'));
+assert(held.x === 8.5 && held.z === 6.5 && held.y < 0.05 && !held.walking && !d.late && stored.x === 10 && (stored.z === 6 || stored.z === 5) && [2, 3].includes(stored.r) && Math.abs(d.end) < 0.2,
+  `dragged, it waits on its tile (${JSON.stringify(held)}), and let go it walks there and is stored facing the way it walked (at ${stored.x},${stored.y},${stored.z} facing ${stored.r}, ${d.pts.length} frames${d.late ? ', late' : ''}, turned ${d.end} from it at the end)`);
+// Shoved: thrown, not walked.
+await a.evaluate(() => window.__ct.board.hooks.onShove('w1', 1, 0));
+assert(await ok(b, () => { const m = window.__ct.board.minis.get('w1'); return !!m.hop && !m.walk; }) && (await b.evaluate(() => window.__ct.store.get('m:w1').pu)) === 1, 'shoved, it is thrown there (a hop), not walked');
+await b.waitForFunction(() => { const m = window.__ct.board.minis.get('w1'); return !m.hop && !m.rig.busy(); });
 
 // ---- the tiers: Performant idles in view on ambient frames; Fast holds still and draws nothing ----
 console.log('performance tiers');

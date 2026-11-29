@@ -47,6 +47,8 @@ export interface MiniVal {
   cn?: string[];
   /** The last few events whose effects were applied to it, so none is applied twice. */
   fx?: string[];
+  /** Counts the times it was pushed (a shove, a blast): a figure whose count changed was thrown, not walked (board.ts). */
+  pu?: number;
 }
 export interface Turn { id: string; round: number }
 

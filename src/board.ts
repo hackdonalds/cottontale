@@ -19,7 +19,7 @@ import { LIGHT_LEVELS, nextLight } from './rules';
 import { RISE, SQUASH, TOPPLE, hopAt, hopPlan, nearestDir, riseAt, squashAt, toppleAt } from './feel';
 import { EDGES, columnTop, ek, eyesOf, fogged, grow, levelTo, measure, miniShown, parseEdge, playerEyes, regions, resurface, roomEdges, sculpt, shownToPlayers, type CellVal, type EdgeVal, type MiniVal, type Side } from './rules';
 import type { Store } from './store';
-import { heading, land } from './forces';
+import { heading, land, walkPath } from './forces';
 import { areaKeys, boundsOf, copyEdits, kindOf, moveEdits, present, removeEdits, turnAreaEdits, turnEdits, whereIs, type Picked } from './pick';
 import { Look } from './look';
 import { onRegistry } from './registry';
@@ -101,6 +101,10 @@ const POOL_LAMP = 1.6;
 /** Brushes that shape or dress the land (see rules.ts). */
 /** With a liquid in sight an idle table is drawn this often (about 25 times a second): enough for water to flow. */
 const FLOW_MS = 38;
+/** How fast a figure walks (cells a second), and the longest a walk takes: a long way is walked faster. */
+const WALK_SPEED = 2.4, WALK_MOST = 3.5;
+/** The facing (0–7, eighths of a turn) of a step of (dx, dz): what a figure that walked that way is stored facing. */
+export const facingOf = (dx: number, dz: number): number => ((Math.round(Math.atan2(dx, dz) / (Math.PI / 4)) % 8) + 8) % 8;
 
 /**
  * This device's performance tier (Menu → This device). Fast is for phones that struggle:
@@ -331,6 +335,10 @@ interface Mini extends Feel {
   rig?: RigPlayer; rigOf?: unknown;
   /** Drawn see-through (a hidden figure, for the GM): its materials are its own copies. */
   ghost?: boolean;
+  /** On foot between two tiles (a figure with a walk of its own): the way, how far along it is (cells), and how fast. */
+  walk?: { pts: THREE.Vector3[]; len: number[]; at: number; speed: number };
+  /** How far its whole figure is turned from the way it is stored facing (radians): toward where it walks, and back. */
+  turn?: number;
 }
 /** What a mini is in the middle of, for show only (see `src/feel.ts`): each is gone again once it has played out. */
 interface Feel {
@@ -1438,7 +1446,8 @@ export class Board {
       group.position.copy(m ? m.group.position : pos);
       group.visible = m ? m.group.visible : false; // decided by refreshMinis before the next frame
       if (m) this.scene.remove(m.group);
-      m = { group, target: pos, val: v, sig, fall: m?.fall, squash: m?.squash, hop: m?.hop, vel: m?.vel, rig, rigOf: rig ? rigOf : undefined, ghost }; // a rebuilt figure carries on with what it was doing
+      m = { group, target: pos, val: v, sig, fall: m?.fall, squash: m?.squash, hop: m?.hop, vel: m?.vel, rig, rigOf: rig ? rigOf : undefined, ghost, walk: m?.walk, turn: m?.turn };
+      group.rotation.y = m.turn ?? 0; // a rebuilt figure carries on with what it was doing
       this.minis.set(id, m);
       this.scene.add(group);
       if (this.selected === id) this.attachRing(m);
@@ -1446,12 +1455,22 @@ export class Board {
       this.visDirty = true;
     }
     m.val = v;
+    // Turned (by hand, or by walking somewhere): it turns there, rather than jumping round.
+    if (!first && (was.r || 0) !== (v.r || 0)) {
+      const t = (m.turn ?? 0) + (((was.r || 0) - (v.r || 0)) * Math.PI) / 4;
+      m.turn = Math.atan2(Math.sin(t), Math.cos(t));
+      m.group.rotation.y = m.turn;
+      this.invalidate();
+    }
     // Knocked down, or helped up: a figure with a clip for it plays it; any other topples over.
     if (!!was.d !== !!v.d && !this.liesByClip(m)) m.fall = { t: 0, up: !v.d };
     if (m.rig) { m.rig.set(v.d ? 'down' : m.rig.state === 'walk' ? 'walk' : 'idle', first); this.lifeDirty = true; }
     if (this.gesture?.mini !== id) {
       m.target.copy(pos);
-      if (was.x !== v.x || was.y !== v.y || was.z !== v.z) this.hop(m, v.x - was.x, v.z - was.z);
+      if (was.x !== v.x || was.y !== v.y || was.z !== v.z) {
+        // A figure with a walk of its own walks there, unless it was pushed (a shove, a blast: thrown) or has only just come.
+        if (first || (v.pu ?? 0) !== (was.pu ?? 0) || !this.walkTo(m, was, v)) this.hop(m, v.x - was.x, v.z - was.z);
+      }
     }
     this.pose(m);
     if (this.liquids.size) this.wade();
@@ -1465,6 +1484,8 @@ export class Board {
     this.posture(m);
   }
 
+  /** Does this figure walk from tile to tile (a walk of its own, standing, not pushed)? */
+  private walks(m: Mini): boolean { return !!m.rig?.has('walk') && !m.val.d; }
   /** Does this figure lie down by a clip of its own (rather than toppling over)? */
   private liesByClip(m: Mini): boolean { return !!m.rig?.has('die'); }
 
@@ -1787,6 +1808,7 @@ export class Board {
   /** Another player is dragging a mini: show it moving before they drop it. */
   liveMove(id: string, p: Vec): void {
     const m = this.minis.get(id);
+    if (m && this.walks(m)) return; // a figure that walks stays where it is until it is set down, then walks there
     if (m && this.gesture?.mini !== id && p.every(Number.isFinite)) { m.target.set(p[0] + 0.5, p[1] + 0.3, p[2] + 0.5); m.hop = undefined; }
   }
 
@@ -1815,6 +1837,53 @@ export class Board {
     if (m.rig?.has('walk') && !m.val.d) { m.hop.h *= 0.12; m.hop.dur = Math.max(m.hop.dur, Math.min(1.6, 0.25 + dist * 0.22)); m.rig.set('walk'); }
     m.vel = undefined;
     this.invalidate();
+  }
+
+  /**
+   * Send a figure on foot to where it is stored: tile by tile round walls and blocks, up and down
+   * banks (walkPath in forces.ts), from wherever it is now. False if it has no walk to do it with.
+   */
+  private walkTo(m: Mini, was: MiniVal, v: MiniVal): boolean {
+    if (!m.rig?.has('walk') || v.d) return false;
+    // From where it stands now: its old tile, or (turned round mid-way) the tile it has got to.
+    const at = m.group.position, from: [number, number, number] = [Math.floor(at.x), m.walk ? Math.round(at.y) : was.y, Math.floor(at.z)];
+    const cells = walkPath(this.store, from, [v.x, v.y, v.z]) ?? [from, [v.x, v.y, v.z]];
+    const pts = [at.clone(), ...cells.slice(1).map(([x, y, z]) => new THREE.Vector3(x + 0.5, y, z + 0.5))];
+    pts[pts.length - 1].copy(m.target);
+    const len = [0];
+    for (let i = 1; i < pts.length; i++) len.push(len[i - 1] + Math.hypot(pts[i].x - pts[i - 1].x, pts[i].z - pts[i - 1].z) + Math.abs(pts[i].y - pts[i - 1].y) * 0.5);
+    const total = len[len.length - 1];
+    if (total < 1e-3) return false;
+    const speed = Math.max(WALK_SPEED, total / WALK_MOST);
+    m.walk = { pts, len, at: 0, speed };
+    m.hop = undefined;
+    m.vel = undefined;
+    m.rig.set('walk');
+    m.rig.pace(speed / WALK_SPEED);
+    this.invalidate();
+    return true;
+  }
+  /** Move a walking figure on along its way, turned toward where it goes. True while it has further to go. */
+  private stepWalk(m: Mini, dt: number): boolean {
+    const w = m.walk!, total = w.len[w.len.length - 1];
+    w.at = Math.min(total, w.at + w.speed * dt);
+    let i = 1;
+    while (i < w.len.length - 1 && w.len[i] < w.at) i++;
+    const a = w.pts[i - 1], b = w.pts[i], u = w.len[i] > w.len[i - 1] ? (w.at - w.len[i - 1]) / (w.len[i] - w.len[i - 1]) : 1;
+    m.group.position.lerpVectors(a, b, u);
+    if (Math.hypot(b.x - a.x, b.z - a.z) > 1e-3) this.faceWay(m, Math.atan2(b.x - a.x, b.z - a.z), dt);
+    if (w.at < total) return true;
+    m.walk = undefined;
+    m.group.position.copy(m.target);
+    if (m.rig?.state === 'walk') m.rig.set('idle');
+    return false;
+  }
+  /** Turn a figure's whole self toward `yaw` (radians) a little, the short way round; its stored facing is the body's. */
+  private faceWay(m: Mini, yaw: number, dt: number): void {
+    const body = ((m.val.r || 0) * Math.PI) / 4, want = Math.atan2(Math.sin(yaw - body), Math.cos(yaw - body)), now = m.turn ?? 0;
+    const d = Math.atan2(Math.sin(want - now), Math.cos(want - now));
+    m.turn = now + d * Math.min(1, dt * 12);
+    m.group.rotation.y = m.turn;
   }
 
   /** A mini has come down: it squashes and rocks the way it was going, and the ones standing next to it shiver. */
@@ -1867,6 +1936,14 @@ export class Board {
     const k = 1 - Math.exp(-dt * 14);
     for (const [id, m] of this.minis) {
       if (this.gesture?.mini === id) m.hop = undefined; // picked up in mid-air
+      if (m.walk) { this.stepWalk(m, dt); moving = true; continue; }
+      // Arrived (or set down): it turns back to the way it is stored facing.
+      if (m.turn) {
+        const d = Math.atan2(Math.sin(-m.turn), Math.cos(-m.turn));
+        m.turn = Math.abs(d) < 0.01 ? 0 : m.turn + d * Math.min(1, dt * 8);
+        m.group.rotation.y = m.turn;
+        moving = true;
+      }
       const at = m.group.position, h = m.hop;
       if (h) {
         h.t += dt;
@@ -2930,7 +3007,8 @@ export class Board {
       const m = this.minis.get(g.mini);
       if (!pos || !m) return;
       this.dragPos = pos;
-      m.target.set(pos[0] + 0.5, pos[1] + 0.3, pos[2] + 0.5);
+      // Carried, unless it walks: then it stays on its tile, the line shows where it is going, and it walks there when let go.
+      if (!this.walks(m)) m.target.set(pos[0] + 0.5, pos[1] + 0.3, pos[2] + 0.5);
       // How far it has come, shown while it is carried: no ruler needed to count a move.
       if (this.lastDrag !== pos.join()) {
         this.lastDrag = pos.join();
@@ -3124,6 +3202,11 @@ export class Board {
         this.landing = g.mini;
         // Set down over a drop, it falls.
         const l = land(this.store, { ...m.val, x: p[0], y: p[1], z: p[2] });
+        // A figure that walks there ends up facing the way it walked (its last step).
+        if (this.walks(m) && (p[0] !== m.val.x || p[2] !== m.val.z)) {
+          const way = walkPath(this.store, [m.val.x, m.val.y, m.val.z], [p[0], l.v.y, p[2]]), a = way?.[way.length - 2] ?? [m.val.x, m.val.y, m.val.z];
+          l.v = { ...l.v, r: facingOf(p[0] - a[0], p[2] - a[2]) };
+        }
         this.write([[`m:${g.mini}`, l.v]]);
         if (l.fell) this.hooks.onFall(g.mini, l.fell);
       }

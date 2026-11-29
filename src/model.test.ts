@@ -457,4 +457,19 @@ describe('a figure that moves, read back', () => {
     for (let i = 0; i < 10; i++) a.update(0.05);
     expect(a.busy()).toBe(false);
   });
+  it('plays a move to its last frame before it goes back, and again from the start the next time', async () => {
+    const { decodeModel, copyRig, placeRig } = await import('./modelBuild');
+    const { glb, stats } = await ingest(rigged(), { rig: true });
+    const rig = (await decodeModel(glb, false, true)).rig!, p = copyRig(rig, placeRig(rig, { h: 1, cells: 1 }, 'minis').matrix, { clips: stats.clips.map((c) => c.name), v: {}, own: [[0, 'Stride']] }, null);
+    const weight = () => p.mixer.existingAction(rig.clips[0])!.getEffectiveWeight();
+    for (const round of [1, 2]) {
+      expect(p.play('Stride')).toBe(true);
+      for (let t = 0; t < 0.95; t += 0.05) p.update(0.05);
+      expect(p.busy()).toBe(true); // still playing near its end (a clip of 1 s): not cut short
+      expect(weight()).toBeCloseTo(1, 5); // and not yet blending away
+      for (let t = 0; t < 0.4; t += 0.05) p.update(0.05);
+      expect(p.busy()).toBe(false);
+      expect(p.mixer.existingAction(rig.clips[0])!.isRunning(), `round ${round}`).toBe(false); // back in the pose it was made in (it has no idle)
+    }
+  });
 });
