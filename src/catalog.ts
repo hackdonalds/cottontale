@@ -3,6 +3,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { kitMesh, kitPending, kitProp } from './kit';
+import { GROUND, LIQUID } from './lands';
 
 export interface BlockDef { name: string; color: string; h?: number; opacity?: number; glow?: number; rough?: number }
 
@@ -571,6 +572,12 @@ export const BLOCK_SHELVES: Record<string, string[]> = {
   Terrain: ['grass', 'meadow', 'dirt', 'mud', 'sand', 'gravel', 'stone', 'moss', 'clay', 'basalt', 'snow', 'ice', 'water', 'lava'],
   Building: ['cobble', 'brick', 'wood', 'darkwood', 'plaster', 'sandstone', 'marble', 'slate', 'roof', 'thatch', 'carpet', 'iron', 'gold', 'glass', 'obsidian'],
 };
+// Every ground and liquid there is (lands.ts) is a block of the library, on the Terrain shelf: the ones above keep
+// the names and colours they have always had, and the rest take theirs from their definition.
+for (const [id, d] of [...Object.entries(GROUND), ...Object.entries(LIQUID)]) {
+  if (!Object.hasOwn(BLOCKS, id)) BLOCKS[id] = { name: d.name, color: d.color };
+  if (!BLOCK_SHELVES.Terrain.includes(id)) BLOCK_SHELVES.Terrain.push(id);
+}
 export const PROP_SHELVES: Record<string, string[]> = {
   Nature: ['tree', 'birch', 'poplar', 'pine', 'palm', 'deadtree', 'bush', 'reeds', 'flowers', 'mushroom', 'cactus', 'rock', 'stalagmite', 'crystal', 'log', 'stump'],
   Structures: ['wall', 'wallwin', 'wallwood', 'woodwin', 'walldoor', 'post', 'door', 'gate', 'arch', 'stairs', 'ladder', 'fence', 'bridge', 'pillar', 'well', 'fountain', 'statue', 'tent', 'banner', 'tombstone', 'altar'],

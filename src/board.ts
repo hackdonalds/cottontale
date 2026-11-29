@@ -5,6 +5,10 @@ import { BLOCKS, BLOCK_SHELVES, MINIS, PROPS, STANDIN_HEIGHT, makeMini, makeProp
 import { KIT, TINT_COLORS, WILD, kit, kitPending, onKitPack, rand, setSeason, setWind, withDetail, type Season } from './kit';
 import { Glide, ambientDue, ambientLive, flicker, nudge, outOfView, readView, safeArea, type Ambience } from './glide';
 import { GROUND, buildTerrain, type Column, type Terrain } from './terrain';
+import { setGroundMap, withGround } from './groundlook';
+import { LIQUID, buildLiquid, type LiquidMesh, type Pool } from './liquid';
+import { MAX_WADERS, liquidMaterial, setLiquidClock, setWaders } from './liquidlook';
+import { onLands } from './lands';
 import { BoulderView } from './boulder';
 import { DiceView, type Solid, type Kind, type Start } from './dice';
 import { Debris } from './debris';
@@ -92,6 +96,10 @@ const GLOWS: Record<string, [color: string, power: number, height: number]> = {
   crystal: ['#7fd8ff', 7, 0.6], portal: ['#b594ff', 9, 0.8], hoard: ['#ffd76a', 3, 0.3],
 };
 /** Brushes that shape or dress the land (see rules.ts). */
+/** With a liquid in sight an idle table is drawn this often (about 25 times a second): enough for water to flow. */
+const FLOW_MS = 38;
+/** How far up a figure a deep liquid comes: this much of its height. */
+const WAIST = 0.32;
 const LAND = new Set(['raise', 'lower', 'level', 'grow', 'paint']);
 /** The land itself: Erase never takes it (the Land brushes shape it, Lower takes it away). */
 const TERRAIN = new Set(BLOCK_SHELVES.Terrain);
@@ -520,8 +528,15 @@ export class Board {
   /** Natural ground, drawn as one smooth surface instead of cubes (see terrain.ts). */
   private columns = new Map<string, Column>();
   private terrain: (Terrain & { mesh: THREE.Mesh }) | null = null;
-  private terrainMat = withDetail(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.92 }), true);
+  private terrainMat = withGround(withDetail(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.92 }), true));
   private terrainDirty = true;
+  /** Water, lava: each one sheet over every cell it fills (see liquid.ts), instead of blocks. */
+  private liquids = new Map<string, LiquidMesh & { mesh: THREE.Mesh }>();
+  private liquidMats = new Map<string, THREE.Material>();
+  /** Is any liquid on screen? Then there is something to keep moving. */
+  private flowing = false;
+  private viewed = new THREE.Frustum();
+  private viewing = new THREE.Matrix4();
   private sunAt = new THREE.Vector3(1e9, 0, 0);
   /** Rendering resolution steps down if this device cannot keep up (see `adapt`). */
   private quality = 0;
@@ -676,12 +691,18 @@ export class Board {
     // Ground under the smooth surface is not drawn as cubes as well.
     const buried = (x: number, y: number, z: number) => {
       const top = this.columns.get(`${x},${z}`);
-      return this.cellHidden(x, y, z) || (!!top && !!GROUND[top.id] && y <= top.y);
+      // (Nor is the bed of a pool: the surface carries on under the liquid.)
+      return this.cellHidden(x, y, z) || (!!top && (GROUND[top.id] ? y <= top.y : !!top.under && y <= top.under.y));
     };
-    for (const id of Object.keys(BLOCKS)) this.layers.set(id, new Layer(id, this.scene, GROUND[id] ? buried : hidden));
+    // A liquid at the top of its column is drawn as a sheet, not as blocks.
+    const pooled = (x: number, y: number, z: number) => {
+      const top = this.columns.get(`${x},${z}`);
+      return this.cellHidden(x, y, z) || (!!top?.under && y > top.under.y);
+    };
+    for (const id of Object.keys(BLOCKS)) this.layers.set(id, new Layer(id, this.scene, GROUND[id] ? buried : LIQUID[id] ? pooled : hidden));
     this.layerFor = (id) => { // a block that registered after the table was laid
       let l = this.layers.get(id);
-      if (!l) this.layers.set(id, (l = new Layer(id, this.scene, hidden)));
+      if (!l) this.layers.set(id, (l = new Layer(id, this.scene, GROUND[id] ? buried : LIQUID[id] ? pooled : hidden)));
       return l;
     };
     this.dice = new DiceView(this.scene);
@@ -703,6 +724,13 @@ export class Board {
       }
       this.coverDirty = this.edgesDirty = true;
       this.loose.kitChanged();
+      this.touched();
+    });
+    // The lands there are have changed (a theme brought its own, or took them away): lay the ground again.
+    onLands(() => {
+      for (const m of this.liquidMats.values()) m.dispose();
+      this.liquidMats.clear();
+      this.terrainDirty = this.coverDirty = true;
       this.touched();
     });
     // A pack of pieces has registered, changed or left: draw what this board has of it afresh,
@@ -957,6 +985,12 @@ export class Board {
       const glow: (typeof GLOWS)[string] = [kind[0], kind[1] * (v!.l ?? 1), kind[2]];
       near.push({ d: g.position.distanceToSquared(at), p: g.position, glow });
     }
+    // What glows of itself (lava) lights the banks around it.
+    for (const [id, l] of this.liquids) {
+      const glow = LIQUID[id].glow;
+      if (!glow) continue;
+      for (const [x, y, z] of l.lights) { const p = new THREE.Vector3(x, y, z); near.push({ d: p.distanceToSquared(at), p, glow: [glow[0], glow[1], 0.5] }); }
+    }
     near.sort((a, b) => a.d - b.d);
     let moved = false;
     this.lamps.forEach((lamp, i) => {
@@ -1074,7 +1108,17 @@ export class Board {
         const k = `${x},${z}`, top = this.columns.get(k);
         if (!top || y > top.y) this.columns.set(k, { y, id });
       }
-      if (GROUND[id]) l.dirty = true; // which of its cubes are buried may have changed
+      if (GROUND[id] || LIQUID[id]) l.dirty = true; // which of its cubes are buried may have changed
+    }
+    // Under a liquid: what it lies on.
+    const pools = new Map<string, Pool>();
+    for (const [k, top] of this.columns) {
+      if (!LIQUID[top.id]) continue;
+      const [x, z] = k.split(',').map(Number);
+      let y = top.y;
+      while (y > 0 && this.what(x, y - 1, z) === top.id) y--;
+      top.under = { y: y - 1, id: (y > 0 && this.what(x, y - 1, z)) || null };
+      pools.set(k, top);
     }
     const worn = (x: number, z: number): number => {
       const top = this.columns.get(`${x},${z}`)!;
@@ -1091,6 +1135,7 @@ export class Board {
       return w;
     };
     const built = buildTerrain(this.columns, worn);
+    setGroundMap(built.map);
     if (this.terrain) {
       this.scene.remove(this.terrain.mesh);
       this.terrain.geometry.dispose();
@@ -1100,6 +1145,45 @@ export class Board {
     mesh.visible = built.cells.length > 0;
     this.scene.add(mesh);
     this.terrain = { ...built, mesh };
+    for (const [id, l] of this.liquids) {
+      this.scene.remove(l.mesh);
+      l.geometry.dispose();
+      this.liquids.delete(id);
+    }
+    for (const id of Object.keys(LIQUID)) {
+      const sheet = pools.size ? buildLiquid(id, pools, built.height, (x, z) => !this.columns.has(`${x},${z}`)) : null;
+      if (!sheet) continue;
+      let mat = this.liquidMats.get(id);
+      if (!mat) this.liquidMats.set(id, mat = liquidMaterial(LIQUID[id]));
+      const m = new THREE.Mesh(sheet.geometry, mat);
+      m.receiveShadow = true;
+      m.renderOrder = 2; // after the land it lies on
+      this.scene.add(m);
+      this.liquids.set(id, { ...sheet, mesh: m });
+    }
+    this.lifeDirty = true;
+    this.wade();
+  }
+
+  /**
+   * Whoever stands in a liquid stands in it, not on it: down on the bed where it is shallow, up to the
+   * waist where it is deep, with rings going out from them. For show only: where a figure is has not changed.
+   */
+  private wade(): void {
+    const waders: [number, number, number, number][] = [];
+    for (const m of this.minis.values()) {
+      const body = m.group.userData.body as THREE.Object3D | undefined, fly = (m.group.userData.fly as number) || 0;
+      if (!body) continue;
+      const top = this.columns.get(`${m.val.x},${m.val.z}`), def = top && LIQUID[top.id];
+      let sink = 0;
+      if (def && top!.under && !fly && m.val.y === top!.y + 1) {
+        const level = top!.y + 1 - def.low;
+        sink = m.val.y - Math.max(top!.under.y + 1, level - WAIST * ((m.group.userData.tall as number) || 1));
+        if (m.group.visible && waders.length < MAX_WADERS) waders.push([m.val.x + 0.5, m.val.z + 0.5, level, 0.3 * (m.val.s || 1)]);
+      }
+      body.position.y = fly - sink;
+    }
+    setWaders(waders);
   }
 
   /**
@@ -1282,6 +1366,9 @@ export class Board {
       body.add(base, hit, ...makeMini(v.k));
       body.scale.setScalar(s);
       body.position.y = fly;
+      group.userData.body = body;
+      group.userData.fly = fly;
+      group.userData.tall = def.height * s;
       const label = plate(v, face);
       label.position.y = fly + def.height * s + 0.5;
       group.add(body, label);
@@ -1319,6 +1406,7 @@ export class Board {
       if (was.x !== v.x || was.y !== v.y || was.z !== v.z) this.hop(m, v.x - was.x, v.z - was.z);
     }
     this.pose(m);
+    if (this.liquids.size) this.wade();
   }
 
   /** A mini's resting pose: facing, flying height, and lying down when knocked out. */
@@ -2434,7 +2522,15 @@ export class Board {
       this.lifeDirty = false;
       this.alive = this.lamps.some((l) => l.visible) || this.stirs();
     }
-    return { on: this.ambient, hidden: document.hidden, slowed: this.slowed, alive: this.alive };
+    if (fresh) this.flowing = this.ambient && this.flows(); // (the camera may have turned to it or away since)
+    return { on: this.ambient, hidden: document.hidden, slowed: this.slowed, alive: this.alive || this.flowing };
+  }
+  /** Is any liquid where the camera can see it? */
+  private flows(): boolean {
+    if (!this.liquids.size) return false;
+    const view = this.viewed.setFromProjectionMatrix(this.viewing.multiplyMatrices(this.camera.projectionMatrix, this.camera.matrixWorldInverse));
+    for (const l of this.liquids.values()) for (const box of l.reach) if (view.intersectsBox(box)) return true;
+    return false;
   }
   /** Is there a piece in sight with leaves, needles or flame on it? (Each model is looked through once.) */
   private stirs(): boolean {
@@ -2458,6 +2554,7 @@ export class Board {
   private breathe(now: number): void {
     const live = ambientLive(this.ambience()), s = now / 1000;
     setWind(live ? s : 0, live ? 1 : 0);
+    if (live) setLiquidClock(s); // (stopped, a liquid stays as it was: it does not jump back)
     this.lamps.forEach((lamp, i) => { lamp.intensity = (lamp.userData.base ?? 0) * (live ? flicker(s, i) : 1); });
     this.drawn = now;
     this.frames++;
@@ -2475,6 +2572,7 @@ export class Board {
     const targets: THREE.Object3D[] = [this.ground];
     if (this.terrainDirty) this.rebuildTerrain();
     if (this.terrain) targets.push(this.terrain.mesh);
+    for (const l of this.liquids.values()) targets.push(l.mesh);
     for (const l of this.layers.values()) {
       if (l.dirty) l.rebuild(); // never pick against a stale mesh
       for (const w of l.swarms) if (w.mesh.count) targets.push(w.mesh);
@@ -2491,6 +2589,11 @@ export class Board {
       if (!this.terrain.side[hit.faceIndex!]) return { cell, place: [cell[0], cell[1] + 1, cell[2]], point: hit.point };
       const out = hit.face!.normal;
       return { cell, place: [cell[0] + Math.round(out.x), Math.max(0, Math.min(cell[1], Math.floor(hit.point.y))), cell[2] + Math.round(out.z)], point: hit.point };
+    }
+    for (const l of this.liquids.values()) {
+      if (hit.object !== l.mesh) continue;
+      const cell = l.cells[hit.faceIndex!]; // a liquid is touched on its surface, wherever on the sheet the finger lands
+      return { cell, place: [cell[0], cell[1] + 1, cell[2]], point: hit.point };
     }
     const key = (hit.object.userData.swarm as Swarm).keys[hit.instanceId!];
     if (!key) return null;
@@ -3178,7 +3281,8 @@ export class Board {
     // Idle tables cost no GPU time (and no battery) — unless ambience is on and there are leaves
     // or flames to stir, and then only a few frames a second, with no shadows or labels redone.
     const stir = !busy;
-    if (stir && !ambientDue(this.ambience(true), now, this.drawn)) { this.wasBusy = false; return; }
+    // Leaves get by on a few frames a second; a liquid in sight wants to flow, so it is drawn more often.
+    if (stir && !ambientDue(this.ambience(true), now, this.drawn, this.flowing ? FLOW_MS : undefined)) { this.wasBusy = false; return; }
     if (this.wasBusy && !stir) this.adapt(elapsed); // only judge frames that follow another drawn frame
     this.wasBusy = !stir; // (an ambient frame is late on purpose: it must not count as a slow one)
     this.stirred = stir;

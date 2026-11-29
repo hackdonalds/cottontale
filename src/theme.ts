@@ -10,6 +10,7 @@
 // drops ids this build does not know (except a pack's `namespace:name` pieces, which may yet arrive). That is also what lets a newer app share a
 // theme with an older one.
 import { parsePreset, type Preset } from './gen';
+import { parseLands, type Lands } from './lands';
 import { parseSounds, type SoundBank } from './sound';
 
 export const SKY_IDS = ['day', 'dusk', 'night'] as const;
@@ -50,6 +51,8 @@ export interface GameTheme {
   sounds?: SoundBank;
   /** Scene generators of its own, as presets (gen.ts): `gen` may name one. */
   gens?: Preset[];
+  /** Grounds and liquids of its own (lands.ts): on a board with this theme they are `land:<name>`, on the Terrain shelf. */
+  lands?: Lands;
   dice?: DiceLook;
 }
 /** Most generator presets a theme may carry: it travels with the table. */
@@ -111,6 +114,8 @@ export function parseTheme(raw: unknown, known: Known): GameTheme | null {
   const gens = (Array.isArray(r.gens) ? r.gens.slice(0, MAX_GENS) : []).map((g) => parsePreset(g, piece)).filter((g): g is Preset => !!g);
   if (sounds) t.sounds = sounds;
   if (gens.length) t.gens = gens;
+  const lands = parseLands(r.lands);
+  if (lands) t.lands = lands;
   if (sounds?.scapes?.[amb]) t.mood.amb = amb; // its own soundscape
   if (gens.some((g) => g.id === gen)) t.gen = gen; // its own generator
   // ---- end of what the theme brings ----

@@ -13,7 +13,7 @@ import { MINIS } from '../catalog';
 import { results, rollValues, type Kind, type Throw } from '../dice';
 import type { Msg, Net } from '../net';
 import { heldWhilePressed } from './press';
-import { canControl, eyesOf, fullPowers, gms, miniShown, pid, type MiniVal, type Turn } from '../rules';
+import { canControl, eyesOf, fullPowers, gms, miniShown, pid, standsOn, type MiniVal, type Turn } from '../rules';
 import type { Store } from '../store';
 import {
   authority, derive, evalExpr, face, fire, modeFor, parseDice, parseEdits, parseIndex, parseSystem, planRoll, readRoll, runEdits,
@@ -124,7 +124,7 @@ export function mountSystem(host: SheetHost): SystemUI {
   const key = (id: string) => `m:${id}`;
   const mini = (id: string | null | undefined) => (id ? store.get<MiniVal>(key(id)) : null);
   const nameOf = (v: MiniVal) => v.n || MINIS[v.k]?.name || 'Someone';
-  const piece = (id: string | null | undefined): Piece | undefined => { const v = mini(id); return v && id ? { id, v, name: nameOf(v) } : undefined; };
+  const piece = (id: string | null | undefined): Piece | undefined => { const v = mini(id); return v && id ? { id, v, name: nameOf(v), on: standsOn(store, v) } : undefined; };
   const present = () => [me, ...[...net.peers.keys()].map(pid)];
   const full = () => fullPowers(store, me);
 
