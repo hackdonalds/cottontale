@@ -106,10 +106,10 @@ function follow(s: Session, on: boolean): void {
 }
 
 /** The code as a picture: one canvas pixel a square, scaled up by CSS, with the light margin a camera needs. */
-function qrCanvas(text: string): HTMLCanvasElement | null {
+export function qrCanvas(text: string, label = 'QR code of the table screen link'): HTMLCanvasElement | null {
   const grid = qr(text), edge = 4;
   if (!grid) return null;
-  const n = grid.length + edge * 2, c = h('canvas', { class: 'qr', width: n, height: n, role: 'img', 'aria-label': 'QR code of the table screen link' });
+  const n = grid.length + edge * 2, c = h('canvas', { class: 'qr', width: n, height: n, role: 'img', 'aria-label': label });
   const g = c.getContext('2d');
   if (!g) return null;
   g.fillStyle = '#fff';

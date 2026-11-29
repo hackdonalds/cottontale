@@ -4,7 +4,7 @@
 // device's settings, and saving or leaving. Nothing here is also somewhere else.
 
 import { buzz, canBuzz, hapticsOn, setHaptics } from '../haptics';
-import { screenChips, screenSection } from './display';
+import { qrCanvas, screenChips, screenSection } from './display';
 import { btn, h } from './dom';
 import { sceneSheet, type Ctx } from './buildSheets';
 import { sceneSection, viewSection } from './playSheets';
@@ -15,7 +15,7 @@ import { tableSearch } from './tableSearch';
 /** `dock` runs what a slot of the dock does, by its id (ui/dock.ts): the search reaches them all. */
 export function tableSheet(ctx: Ctx, prep: () => Prep | undefined, dock: (slot: string) => void): DrawerOpts {
   const { s, drawer, notice } = ctx;
-  let asking = '';
+  let asking = '', inviting = false;
   const search = tableSearch(ctx, prep, dock);
   return {
     title: 'Menu', height: 'full',
@@ -42,9 +42,14 @@ export function tableSheet(ctx: Ctx, prep: () => Prep | undefined, dock: (slot: 
         h('div', { class: 'chips' }, ...s.people().map((p) => h('span', { class: 'person', style: `--c:${p.color}`, text: `${p.name}${gms.includes(p.id) ? ' · GM' : ''}${p.id === s.meId ? ' (you)' : ''}` })), ...screenChips(s)),
         h('div', { class: 'chips' },
           btn('Invite someone', () => void share(), { icon: 'link', cls: 'primary' }),
+          btn('QR code', () => { inviting = !inviting; drawer.redraw(); }, { icon: 'eye', on: inviting, title: 'Show a code a phone can scan to join' }),
           btn(gm ? 'Stop being the GM' : 'Become the GM', () => { s.setGM(!gm); }, { icon: 'crown', on: gm }),
           gm && btn(`Everyone can build: ${s.free() ? 'on' : 'off'}`, () => s.setFree(!s.free()), { icon: 'cube', on: s.free(), title: 'Let the players build too. Fog, hidden things and other figures stay yours' }),
         ),
+        ...(inviting ? [h('div', { class: 'screenlink' },
+          qrCanvas(s.invite, 'QR code of the invite link') ?? h('p', { class: 'hint', text: 'This link is too long for a code. Use Invite someone instead.' }),
+          h('p', { class: 'hint', text: 'Point a phone camera at this to join the table.' }),
+        )] : []),
         ...screenSection({ s, drawer, notice }),
         h('p', { class: 'hint', text: !gms.length ? 'Nobody is the GM, so everyone can build. Become the GM to keep the table yours.'
           : s.free() ? 'Everyone can build. The GM alone hides things, lifts the fog and moves every figure; players move their own.'
