@@ -49,7 +49,7 @@ function on(p, label) {
   /** Nothing overlaps or leaves the screen, every target is big enough, the dock holds at most six (e2e-shell.mjs), and nothing in the drawer is wider than it. */
   const layout = () => p.evaluate(() => {
     const bad = [];
-    const boxes = [...document.querySelectorAll('#app .dock, #app .undo:not([hidden]), #app .drawer:not([hidden]), #app .turn:not([hidden])')].map((e) => ({ id: e.className, r: e.getBoundingClientRect() }));
+    const boxes = [...document.querySelectorAll('#app .dock, #app .undo:not([hidden]), #app .drawer:not([hidden]), #app .turn:not([hidden]), #app .hotbar:not([hidden]), #app .caption:not([hidden]), #app .portrait:not([hidden])')].map((e) => ({ id: e.className, r: e.getBoundingClientRect() }));
     for (const a of boxes) {
       if (a.r.left < 0 || a.r.top < 0 || a.r.right > innerWidth + 0.5 || a.r.bottom > innerHeight + 0.5) bad.push(`${a.id} off-screen`);
       for (const b of boxes) if (a.id < b.id && a.r.left < b.r.right && b.r.left < a.r.right && a.r.top < b.r.bottom && b.r.top < a.r.bottom) bad.push(`${a.id} overlaps ${b.id}`);

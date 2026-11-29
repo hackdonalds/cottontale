@@ -109,7 +109,7 @@ for (const [label, viewport] of [['portrait', { width: 360, height: 640 }], ['la
   /** Nothing overlaps or leaves the screen, every target is big enough, the dock holds at most six, and the table keeps its share. */
   const layout = (share) => p.evaluate((share) => {
     const bad = [];
-    const boxes = [...document.querySelectorAll('#app .dock, #app .undo:not([hidden]), #app .drawer:not([hidden]), #app .turn:not([hidden]), #app .hotbar:not([hidden])')].map((e) => ({ id: e.className, r: e.getBoundingClientRect() }));
+    const boxes = [...document.querySelectorAll('#app .dock, #app .undo:not([hidden]), #app .drawer:not([hidden]), #app .turn:not([hidden]), #app .hotbar:not([hidden]), #app .caption:not([hidden]), #app .portrait:not([hidden])')].map((e) => ({ id: e.className, r: e.getBoundingClientRect() }));
     let covered = 0;
     for (const a of boxes) {
       if (share !== null) covered += a.r.width * a.r.height;
@@ -134,7 +134,8 @@ for (const [label, viewport] of [['portrait', { width: 360, height: 640 }], ['la
 
   /** The hotbar: whether it is up, the pieces on it in order, the one marked as in hand, and its box. */
   const bar = () => p.evaluate(() => {
-    const el = document.querySelector('#app .hotbar'), r = el.getBoundingClientRect(), kids = [...el.querySelectorAll('button')];
+    // (The rail's head and the pieces of the kind it carries, under the line, are checked apart: these are the pinned and recent ones.)
+    const el = document.querySelector('#app .hotbar'), r = el.getBoundingClientRect(), kids = [...el.querySelectorAll('button.hb[data-key]:not(.shelf)')];
     return {
       up: !el.hidden && r.width > 0, keys: kids.map((b) => b.dataset.key), on: kids.filter((b) => b.classList.contains('on')).map((b) => b.dataset.key).join(), favs: kids.filter((b) => b.classList.contains('fav')).length,
       w: r.width, h: r.height, labels: kids.filter((b) => b.textContent.trim()).length, pictures: kids.every((b) => b.querySelector('i')), named: kids.every((b) => b.getAttribute('aria-label')),
@@ -211,9 +212,19 @@ for (const [label, viewport] of [['portrait', { width: 360, height: 640 }], ['la
   let s = await st(), b = await bar();
   assert(s.brush === 'barrel' && s.tool === 'build' && await drawerId() === null, 'with the star off a tap takes the piece in hand, as before');
   assert(b.up && b.keys.join() === 'p_barrel,p_crate' && b.on === 'p_barrel' && b.favs === 2, `the hotbar is up with the pinned pieces, the one in hand marked (${b.keys}; on ${b.on})`);
-  assert(b.pictures && !b.labels && b.named && Math.min(b.w, b.h) <= 48, `it is one slim row of pictures, not a second dock row (${Math.round(b.w)}x${Math.round(b.h)})`);
+  assert(b.pictures && !b.labels && b.named && Math.min(b.w, b.h) <= 48, `it is one slim rail of pictures, not a second dock (${Math.round(b.w)}x${Math.round(b.h)})`);
   assert((await st()).undo && await p.evaluate(() => !document.querySelector('#app .turn').hidden), 'the Undo pair and the turn strip are on screen with it');
   await fits('hotbar, pinned pieces');
+  // Under a line, the rail carries more pieces of the kind in hand; its head moves on to the next kind.
+  const rail = () => p.evaluate(() => { const el = document.querySelector('#app .hotbar'); return { cat: el.querySelector('.hb.cat')?.dataset.cat, shelf: [...el.querySelectorAll('.hb.shelf')].map((x) => x.dataset.key), line: !!el.querySelector('hr') }; });
+  let r = await rail();
+  assert(r.cat === 'things' && r.line && r.shelf.length > 3 && !r.shelf.includes('p_barrel') && r.shelf.every((k) => k.startsWith('p_')), `under the line, more things like the one in hand, none twice (${r.cat}: ${r.shelf.slice(0, 4)}…)`);
+  await p.tap('#app .hotbar .hb.cat');
+  await settle();
+  r = await rail();
+  assert(r.cat === 'figures' && r.shelf.length > 0 && r.shelf.every((k) => k.startsWith('m_')) && (await st()).brush === 'barrel', `a tap on its head shows the next kind, and what is in hand stays (${r.cat}: ${r.shelf.slice(0, 3)}…)`);
+  for (let i = 0; i < 3; i++) { await p.tap('#app .hotbar .hb.cat'); await settle(80); }
+  assert((await rail()).cat === 'things', 'round the four kinds and back');
   await p.tap('#app .hotbar [data-key="p_crate"]');
   await settle();
   s = await st(); b = await bar();

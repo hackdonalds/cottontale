@@ -30,3 +30,9 @@ export function stepFor(s: Seat): Step | null {
   if (s.free > 0) return !s.busy && due('character') ? 'character' : null;
   return due('ask') && due('character') ? 'ask' : null;
 }
+
+/** The pieces a theme's card shows (a figure first, then things, then ground), at most `max`, only ones this table has. Pure. */
+export function cardPieces(pieces: { blocks: string[]; props: string[]; minis: string[] }, has: (key: string) => boolean, max = 3): string[] {
+  const keys = [...pieces.minis.slice(0, 1).map((id) => `m_${id}`), ...pieces.props.map((id) => `p_${id}`), ...pieces.minis.slice(1).map((id) => `m_${id}`), ...pieces.blocks.map((id) => `b_${id}`)];
+  return [...new Set(keys)].filter(has).slice(0, max);
+}

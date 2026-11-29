@@ -8,6 +8,7 @@ import { btn, h } from './dom';
 import type { Ctx } from './buildSheets';
 import type { DrawerOpts } from './drawer';
 import { prepPages, type Prep } from './prep';
+import { openPhoto } from './photo';
 import { tableSearch } from './tableSearch';
 
 /** `dock` runs what a slot of the dock does, by its id (ui/dock.ts): the search reaches them all. */
@@ -30,6 +31,7 @@ export function tableSheet(ctx: Ctx, prep: () => Prep | undefined, dock: (slot: 
         h('div', { class: 'chips' }, ...s.people().map((p) => h('span', { class: 'person', style: `--c:${p.color}`, text: `${p.name}${gms.includes(p.id) ? ' · GM' : ''}${p.id === s.meId ? ' (you)' : ''}` })), ...screenChips(s)),
         h('div', { class: 'chips' },
           btn('Invite someone', () => void share(), { icon: 'link', cls: 'primary' }),
+          btn('Photo', () => openPhoto(ctx), { icon: 'camera', title: 'Hide everything but the table and take a picture of it' }),
           btn(gm ? 'Stop being the GM' : 'Become the GM', () => { s.setGM(!gm); }, { icon: 'crown', on: gm }),
           gm && btn(`Everyone can build: ${s.free() ? 'on' : 'off'}`, () => s.setFree(!s.free()), { icon: 'cube', on: s.free(), title: 'Let the players build too. Fog, hidden things and other figures stay yours' }),
         ),
@@ -50,7 +52,8 @@ export function tableSheet(ctx: Ctx, prep: () => Prep | undefined, dock: (slot: 
           full && b.id !== active && btn('', () => s.bringEveryone(b.id), { icon: 'play', title: 'Bring everyone here' }),
           full && !!b.id && btn('', () => { asking = asking === b.id ? '' : b.id; drawer.redraw(); }, { icon: 'trash', title: 'Delete this board', on: asking === b.id }),
         ));
-        if (asking === b.id) body.append(h('div', { class: 'chips' }, btn(`Delete “${b.n}” and everything on it`, () => { asking = ''; s.deleteBoard(b.id); }, { cls: 'hurt' }), btn('Keep it', () => { asking = ''; drawer.redraw(); })));
+        // The first board's id is '', as is "nobody asked": it can never be deleted, so it never asks.
+        if (b.id && asking === b.id) body.append(h('div', { class: 'chips' }, btn(`Delete “${b.n}” and everything on it`, () => { asking = ''; s.deleteBoard(b.id); }, { cls: 'hurt' }), btn('Keep it', () => { asking = ''; drawer.redraw(); })));
       }
       if (full) body.append(h('div', { class: 'chips' }, btn('New board', () => s.newBoard(false), { icon: 'map' }), btn('Copy this one', () => s.newBoard(true), { icon: 'copy' })));
       // The Prep pages: theme, sound, pieces, rules

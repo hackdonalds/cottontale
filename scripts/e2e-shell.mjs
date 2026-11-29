@@ -102,11 +102,13 @@ for (const [label, viewport] of [['portrait', { width: 360, height: 640 }], ['la
     return { picked: board.picked, selected: board.selected, tool: board.tool, brush: board.brush, box: board.pickBox.visible, undo: !document.querySelector('#app .undo').hidden, n: [...store.keys('b:')].length, minis: [...store.keys('m:')].length };
   });
   const get = (k) => p.evaluate((k) => window.__ct.store.get(k), k);
+  /** The caption on the dock's edge: what the next touch does, while the dock is in a modal state ('' when it is not). */
+  const caption = () => p.evaluate(() => { const c = document.querySelector('#app .caption'); return c.hidden ? '' : c.textContent; });
 
   /** Nothing overlaps or leaves the screen, every target is big enough, the dock holds at most six, and the table keeps its share. */
   const layout = (share) => p.evaluate((share) => {
     const bad = [];
-    const boxes = [...document.querySelectorAll('#app .dock, #app .undo:not([hidden]), #app .drawer:not([hidden]), #app .turn:not([hidden])')].map((e) => ({ id: e.className, r: e.getBoundingClientRect() }));
+    const boxes = [...document.querySelectorAll('#app .dock, #app .undo:not([hidden]), #app .drawer:not([hidden]), #app .turn:not([hidden]), #app .hotbar:not([hidden]), #app .caption:not([hidden]), #app .portrait:not([hidden])')].map((e) => ({ id: e.className, r: e.getBoundingClientRect() }));
     let covered = 0;
     for (const a of boxes) {
       if (share !== null) covered += a.r.width * a.r.height;
@@ -239,6 +241,7 @@ for (const [label, viewport] of [['portrait', { width: 360, height: 640 }], ['la
   // Move, then a tap: the same thing for a finger that would rather not drag.
   await slot('move');
   assert(await p.evaluate(() => window.__ct.board.placing && document.querySelector('[data-slot="move"]').classList.contains('on')), 'Move lights up and waits for a touch');
+  assert(await caption() === 'Tap where it goes', `the caption says what the next touch does (${await caption()})`);
   const next = await freeSpot([carried]);
   await tapAt(next.pt);
   s = await st();
@@ -271,6 +274,7 @@ for (const [label, viewport] of [['portrait', { width: 360, height: 640 }], ['la
   await settle();
   s = await st();
   assert(s.tool === 'build' && s.brush === 'barrel' && await p.evaluate(() => window.__ct.ui.drawer.id === null) && await slots() === 'hand,rot,size,sample,erase,done', `picking one puts it in hand and the library away (${s.brush}; ${await slots()})`);
+  assert(/^Tap to place/.test(await caption()) && await p.evaluate(() => getComputedStyle(document.querySelector('#app .caption')).pointerEvents) === 'none', `with a brush in hand the caption says how it paints, and a touch goes through it (${await caption()})`);
   await fits('build, brush in hand');
   await slot('done');
   await slot('pieces');
@@ -377,15 +381,43 @@ for (const [label, viewport] of [['portrait', { width: 360, height: 640 }], ['la
   await p.tap('.drawer button:has-text("Ruler")');
   await settle();
   assert((await st()).tool === 'ruler' && await slots() === 'line,circle,cone,blast,done', `the ruler brings its own dock (${await slots()})`);
+  assert(/measure/.test(await caption()), `and its caption (${await caption()})`);
   await fits('play, ruler');
   await slot('done');
-  assert((await st()).tool === 'move', 'and Done puts it away');
+  assert((await st()).tool === 'move' && await caption() === '', 'and Done puts it away, caption and all');
+  // Notices: a newer one steps the one before down beside it rather than wiping it, two at most; a name comes in its colour.
+  const lines = await p.evaluate(() => {
+    const { notice } = window.__ct.ui;
+    notice.say('One');
+    notice.say('Two');
+    notice.say('hello there', 4000, { name: 'Ann', color: 'rgb(229, 72, 77)' });
+    notice.say('Four');
+    const top = document.querySelector('#app .notice'), old = [...document.querySelectorAll('#app .notice-old')];
+    return { top: top.textContent, old: old.map((o) => o.textContent), colour: old[0]?.querySelector('b')?.style.color, through: getComputedStyle(top).pointerEvents };
+  });
+  assert(lines.top === 'Four' && lines.old.join('|') === 'Ann hello there|Two' && lines.colour === 'rgb(229, 72, 77)' && lines.through === 'none', `notices stack, newest on top, three at most, names in colour (${JSON.stringify(lines)})`);
+  await p.evaluate(() => window.__ct.ui.notice.clear());
   await slot('quick');
   await fits('play, quick board', BUDGET.half);
   await p.tap('.drawer button:has-text("Night")');
   await settle();
   assert(await get('at:sky') === 'night', 'the quick board changes the sky in one tap');
   await p.tap('.drawer header button');
+  // Photo mode: the chrome steps aside for the table, a picture can be taken, and the cross brings it all back.
+  await slot('table');
+  await p.tap('.drawer button:has-text("Photo")');
+  await settle(300);
+  const photo = await p.evaluate(async () => {
+    const shown = (sel) => { const e = document.querySelector(sel); return !!e && getComputedStyle(e).display !== 'none' && e.getBoundingClientRect().width > 0; };
+    const pic = await window.__ct.board.snapshot();
+    return { on: document.body.classList.contains('photo'), dock: shown('#app .dock'), shutter: shown('.photo-bar .shutter'), close: shown('.photo-bar .close'), drawer: window.__ct.ui.drawer.id, pic: pic ? `${pic.type} ${pic.size > 2000}` : null };
+  });
+  assert(photo.on && !photo.dock && photo.shutter && photo.close && photo.drawer === null && photo.pic === 'image/jpeg true', `photo mode hides the chrome and can take a picture of the table (${JSON.stringify(photo)})`);
+  const target = await p.evaluate(() => { const r = document.querySelector('.photo-bar .shutter').getBoundingClientRect(); return Math.min(r.width, r.height); });
+  assert(target >= 44, `the shutter is a big target (${Math.round(target)}px)`);
+  await p.tap('.photo-bar .close');
+  await settle(300);
+  assert(await p.evaluate(() => !document.body.classList.contains('photo') && !document.querySelector('.photo-bar') && getComputedStyle(document.querySelector('#app')).display !== 'none'), 'and the cross brings the chrome back');
   await slot('table');
   await fits('table', null);
   assert(await p.evaluate(() => document.querySelectorAll('.drawer .rowlink').length >= 4), 'Table lists the pages for getting a table ready');

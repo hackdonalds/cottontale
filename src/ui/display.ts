@@ -15,6 +15,7 @@
 // costs one small field; telling screens by a reserved name would let any player take it.
 
 import './display.css';
+import { mountFloaters } from './floaters';
 import { MINIS } from '../catalog';
 import { qr } from '../qr';
 import * as registry from '../registry';
@@ -48,8 +49,9 @@ export async function showDisplay(code: string, relays: string[]): Promise<void>
   const banner = h('div', { class: 'banner', role: 'status', hidden: true });
   const root = h('div', { id: 'app' }, banner);
   document.body.append(root);
+  const floaters = mountFloaters(root, (id) => s.board.spotOf(id)); // the screen everyone looks at shows the numbers too
 
-  let ready = false, toastTimer: ReturnType<typeof setTimeout>, drawn = '';
+  let round = 0, ready = false, toastTimer: ReturnType<typeof setTimeout>, drawn = '';
   const s: Session = await startSession({
     canvas: document.getElementById('c') as HTMLCanvasElement, name: SCREEN_NAME, code, relays, color: SCREEN_COLOR, display: true,
     hooks: {
@@ -62,6 +64,8 @@ export async function showDisplay(code: string, relays: string[]): Promise<void>
         toastTimer = setTimeout(() => t.classList.remove('show'), 2400);
       },
       changed: () => { if (ready) render(); },
+      hit: (id, by) => { if (ready) floaters.hit(id, by); },
+      entered: (name) => { if (ready) floaters.title(name); },
     },
   });
   s.attachRules(mountSystem({ store: s.store, net: s.net, board: s.board, me: s.meId, pk: s.me, here: s.here, say: () => {}, send: s.send, openSheet: () => {}, hold: s.hold, secret: s.secretRoll }));
@@ -69,6 +73,10 @@ export async function showDisplay(code: string, relays: string[]): Promise<void>
   /** Whose turn it is, large enough to read from a chair: "Round 2 · Greyback". A mini the party cannot see is not named. */
   function render(): void {
     const turn = s.store.get<Turn>('turn'), cur = turn && turnOrder(s.store).find((o) => o.id === turn.id);
+    // A new round is said across the screen, as it is on the phones.
+    const r = cur ? Math.round(Number(turn.round)) || 1 : 0;
+    if (r > round) floaters.title(`Round ${r}`, r === 1 ? 'The fight begins' : undefined);
+    round = r;
     const html = cur ? `<i style="background:${s.shown(cur.v) ? esc(cur.v.c) : 'transparent'}"></i>Round ${Math.round(Number(turn.round)) || 1}${s.shown(cur.v) ? ` · <b>${esc(cur.v.n || MINIS[cur.v.k]?.name || 'Figure')}</b>` : ''}` : '';
     if (html === drawn) return;
     drawn = html;

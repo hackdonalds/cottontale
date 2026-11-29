@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { stepFor, type Seat } from './firstStep';
+import { cardPieces, stepFor, type Seat } from './firstStep';
 
 const seat = (more: Partial<Seat> = {}): Seat => ({ synced: true, gm: false, full: false, empty: false, owns: false, free: 0, busy: false, offered: [], ...more });
 
@@ -34,3 +34,13 @@ describe('first-run steps', () => {
     expect(stepFor(seat({ offered: ['character'] }))).toBeNull(); // they closed the list: no nagging afterwards
   });
 });
+
+describe('a theme\'s card', () => {
+  it('shows a figure first, then things, then ground, only what the table has, at most three', () => {
+    const t = { blocks: ['grass'], props: ['barrel', 'gone:x', 'crate'], minis: ['knight', 'wolf'] };
+    expect(cardPieces(t, (k) => !k.includes(':'))).toEqual(['m_knight', 'p_barrel', 'p_crate']);
+    expect(cardPieces({ blocks: ['grass'], props: [], minis: [] }, () => true)).toEqual(['b_grass']);
+    expect(cardPieces({ blocks: [], props: [], minis: [] }, () => true)).toEqual([]);
+  });
+});
+

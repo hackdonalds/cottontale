@@ -9,6 +9,8 @@ import { SHOTS } from '../shots';
 import { SOUNDSCAPES } from '../sound';
 import { atmo, setAtmo } from '../theme';
 import { btn, esc, h, ico } from './dom';
+import { thumb } from './face';
+import { openPhoto } from './photo';
 import type { Ctx } from './buildSheets';
 import type { DrawerOpts } from './drawer';
 import { dragHandle } from './reorder';
@@ -149,18 +151,26 @@ export function fightSheet(ctx: Ctx): DrawerOpts {
 }
 
 /** The turn strip: who is up, and Next within reach. Only there during a fight. */
-export function mountTurn(root: HTMLElement, { s }: Ctx): { render(): void; el: HTMLElement } {
+export function mountTurn(root: HTMLElement, { s }: Ctx, onRound: (round: number) => void = () => {}): { render(): void; el: HTMLElement } {
   const who = h('button', { type: 'button', class: 'who' }), next = h('button', { type: 'button', class: 'next', title: 'Next turn', 'aria-label': 'Next turn', html: ico('next'), onclick: () => s.next() });
   const el = h('div', { class: 'turn', hidden: true }, who, next);
   root.append(el);
+  let round = 0, drawn = '';
+  /** A figure's face in the strip: its picture, ringed in its colour. */
+  const faceOf = (v: MiniVal, cls: string) => `<i class="${cls}" style="--c:${esc(v.c)};${thumb(`m_${v.k}`) ?? ''}">${thumb(`m_${v.k}`) ? '' : esc(MINIS[v.k]?.icon ?? '')}</i>`;
   return {
     el,
     render() {
       const f = s.fight();
       el.hidden = !f.current;
+      // A new round (or the first) is said across the table for a moment.
+      if (f.round !== round) { if (f.round > round && f.current) onRound(f.round); round = f.round; }
       if (!f.current) return;
       const i = f.order.indexOf(f.current), after = f.order[(i + 1) % f.order.length];
-      who.innerHTML = `<i style="background:${esc(f.current.v.c)}"></i><span><b>${esc(nameOf(f.current.v))}</b><small>Round ${f.round}${after && after !== f.current ? ` · then ${esc(nameOf(after.v))}` : ''}</small></span>`;
+      // Who acts now, large with hit points; then the faces of who comes next.
+      const coming = Array.from({ length: Math.min(2, f.order.length - 1) }, (_, k) => f.order[(i + 1 + k) % f.order.length]);
+      const html = `${faceOf(f.current.v, 'face')}<span><b>${esc(nameOf(f.current.v))}</b><small>Round ${f.round}${hpText(f.current.v) !== '–' ? ` · ${hpText(f.current.v)} HP` : ''}${after && after !== f.current ? ` · then ${esc(nameOf(after.v))}` : ''}</small></span>${coming.map((o) => faceOf(o.v, 'face next-up')).join('')}`;
+      if (html !== drawn) { drawn = html; who.innerHTML = html; }
       who.onclick = () => { s.board.focusMini(f.current!.id); if (s.board.tool === 'move') s.board.select(f.current!.id); };
       next.hidden = !f.mayAdvance;
     },
@@ -168,7 +178,8 @@ export function mountTurn(root: HTMLElement, { s }: Ctx): { render(): void; el: 
 }
 
 /** Tools of Play: the ruler, the fog brush, floors, line of sight. */
-export function toolsSheet({ s, drawer, notice }: Ctx): DrawerOpts {
+export function toolsSheet(ctx: Ctx): DrawerOpts {
+  const { s, drawer, notice } = ctx;
   return {
     title: 'Tools',
     render(body) {
@@ -185,6 +196,7 @@ export function toolsSheet({ s, drawer, notice }: Ctx): DrawerOpts {
           btn('', () => { s.cut('up'); drawer.redraw(); }, { icon: 'up', title: 'Show more floors' }),
         ),
         h('div', { class: 'chips', hidden: !s.full() }, btn(`Line of sight: ${s.los() ? 'on' : 'off'}`, () => { s.setLos(!s.los()); }, { icon: s.los() ? 'eye' : 'eyeoff', on: s.los(), title: 'Players see only what their figures can' })),
+        h('div', { class: 'chips' }, btn('Photo', () => openPhoto(ctx), { icon: 'camera', title: 'Hide everything but the table and take a picture of it' })),
         h('p', { class: 'hint', text: 'Press and hold the table to ping a spot for everyone.' }),
       );
     },

@@ -11,7 +11,7 @@ import { kindOf } from '../pick';
 import { armKey, lastPiece, makeSheet, pieceMoreSheet, piecesSheet, shapeSheet, type Ctx } from './buildSheets';
 import { ico } from './dom';
 import { watchPress } from './press';
-import { dockFor, type DockState, type Slot } from './dockFor';
+import { captionFor, dockFor, type DockState, type Slot } from './dockFor';
 import { diceSheet, fightSheet, keypadSheet, miniMoreSheet, quickSheet, toolsSheet, type Log } from './playSheets';
 import type { Prep } from './prep';
 import { tableSheet } from './tableSheet';
@@ -24,16 +24,19 @@ const turns = (brush: string) => !!PROPS[brush] || ['room', 'paste'].includes(br
 /** Drawers that are about the selection: they go when it does. */
 const ABOUT_SEL = new Set(['more', 'hp']);
 
-export interface Dock { render(): void; el: HTMLElement }
+export interface Dock { render(): void; el: HTMLElement; caption: HTMLElement }
 
-export function mountDock(root: HTMLElement, ctx: Ctx, log: Log, prep: () => Prep | undefined): Dock {
+export function mountDock(root: HTMLElement, ctx: Ctx, log: Log, prep: () => Prep | undefined, own: () => boolean = () => false): Dock {
   const { s, drawer, notice } = ctx;
-  const el = document.createElement('nav'), undo = document.createElement('div');
+  const el = document.createElement('nav'), undo = document.createElement('div'), caption = document.createElement('div');
   el.className = 'dock';
   el.setAttribute('aria-label', 'Table');
   undo.className = 'undo';
   undo.innerHTML = `<button data-u="undo" title="Undo" aria-label="Undo">${ico('undo')}</button><button data-u="redo" title="Redo" aria-label="Redo">${ico('redo')}</button>`;
-  root.append(undo, el);
+  caption.className = 'caption';
+  caption.setAttribute('aria-live', 'polite');
+  caption.hidden = true;
+  root.append(undo, caption, el);
   const press = watchPress(el); // the slots are never rebuilt from under a finger (src/ui/press.ts)
   const { board, store } = s;
 
@@ -58,13 +61,14 @@ export function mountDock(root: HTMLElement, ctx: Ctx, log: Log, prep: () => Pre
       sel: board.picked.length ? 'piece' : m ? (s.mine(m) ? 'mini' : 'theirs') : 'none',
       armed: s.armed() ? {
         name: s.inHand().name.slice(0, 10), turns: board.tool === 'build' && turns(b), sized: board.tool === 'build' && LAND.has(b),
-        erasing: board.tool === 'build' && b === 'erase', sampling: board.sampling, size: board.reach * 2 + 1,
+        erasing: board.tool === 'build' && b === 'erase', sampling: board.sampling, size: board.reach * 2 + 1, mini: board.tool === 'mini',
       } : undefined,
       area: board.areaPick,
       placing: board.placing,
       hidden: !!m?.h,
       breaking: !!board.offered,
       sheets: !!s.system(),
+      own: own(),
       tool: board.tool === 'ruler' ? { ruler: board.rulerMode, blast: r?.m === 'circle' } : board.tool === 'fog' ? { fog: board.fogHide ? 'hide' : 'reveal', asPlayers: s.seeingAsPlayers() } : undefined,
     };
   }
@@ -145,6 +149,10 @@ export function mountDock(root: HTMLElement, ctx: Ctx, log: Log, prep: () => Pre
       el.style.setProperty('--n', String(slots.length));
       el.dataset.state = st.sel !== 'none' ? 'sel' : st.armed ? 'armed' : st.tool || st.breaking ? 'tool' : st.mode;
     }
+    // What the next touch does, for as long as the dock is in a state where that is not the usual. A drawer has the place, and says so itself.
+    const cap = drawer.id ? '' : captionFor(st);
+    if (caption.textContent !== cap) caption.textContent = cap;
+    caption.hidden = !cap;
     // Dice in hand, or lines not read yet, show on the Dice slot.
     const dice = el.querySelector<HTMLElement>('[data-slot="dice"]');
     if (dice) { const n = s.dice.count() || (drawer.id === 'dice' ? 0 : log.unread); if (n) dice.dataset.n = String(Math.min(99, n)); else delete dice.dataset.n; }
@@ -165,5 +173,5 @@ export function mountDock(root: HTMLElement, ctx: Ctx, log: Log, prep: () => Pre
     if (id !== named) { named = id; if (name) notice.say(name, 1600); }
     document.body.dataset.mode = st.mode;
   }
-  return { render, el };
+  return { render, el, caption };
 }

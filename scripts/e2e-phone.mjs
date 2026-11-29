@@ -69,7 +69,7 @@ for (const label of ['portrait', 'landscape'].filter((l) => !process.env.E2E_ONL
    */
   const layout = () => p.evaluate(() => {
     const bad = [], seen = (e) => !e.hidden && e.getClientRects().length > 0 && getComputedStyle(e).visibility !== 'hidden';
-    const boxes = ['#app .dock', '#app .undo', '#app .drawer', '#app .turn', '#app .hotbar', '#hud .sheet:not(.closed)', '#prepPages:not([data-see])', '#prepPages[data-see] #prepBar', '#ted', '#tedDo']
+    const boxes = ['#app .dock', '#app .undo', '#app .drawer', '#app .turn', '#app .hotbar', '#app .portrait', '#hud .sheet:not(.closed)', '#prepPages:not([data-see])', '#prepPages[data-see] #prepBar', '#ted', '#tedDo']
       .map((q) => [q, document.querySelector(q)]).filter(([, e]) => e && seen(e)).map(([q, e]) => ({ id: q, r: e.getBoundingClientRect() }));
     for (const a of boxes) {
       if (a.r.left < -0.5 || a.r.top < -0.5 || a.r.right > innerWidth + 0.5 || a.r.bottom > innerHeight + 0.5) bad.push(`${a.id} off-screen`);

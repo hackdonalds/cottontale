@@ -24,7 +24,13 @@
 /* ---- notices: one line, fading, never in the way of a touch ---- */
 #app > .notice { position: absolute; left: 50%; top: calc(10px + var(--st)); transform: translate(-50%, -8px); max-width: min(92vw, 520px); padding: 7px 14px; border-radius: 999px; background: rgba(20, 16, 13, .9); color: #f3ebe0; font-size: 14px; text-align: center; opacity: 0; pointer-events: none; transition: opacity .18s, transform .18s; }
 #app > .notice.show { opacity: 1; transform: translate(-50%, 0); }
-@media (prefers-reduced-motion: reduce) { #app > .notice { transition: none; } }
+/* Older lines step down under the newest and fade in their own time: two at most. */
+#app > .notice-stack { position: absolute; left: 50%; top: calc(46px + var(--st)); transform: translateX(-50%); display: flex; flex-direction: column; align-items: center; gap: 4px; pointer-events: none; width: max-content; max-width: min(92vw, 520px); }
+.notice-old { padding: 4px 12px; border-radius: 999px; background: rgba(20, 16, 13, .72); color: #e9dccb; font-size: 13px; text-align: center; transition: opacity .25s; }
+.notice-old.gone { opacity: 0; }
+#app > .notice b, .notice-old b { font-weight: 700; }
+#app > .notice:not(.show) ~ .notice-stack { top: calc(10px + var(--st)); }
+@media (prefers-reduced-motion: reduce) { #app > .notice, .notice-old { transition: none; } }
 
 /* ---- a phone held sideways: the dock is a rail on the thumb side ---- */
 @media (orientation: landscape) and (max-height: 520px) {
@@ -115,3 +121,32 @@
   #app:has(.drawer:not([hidden])) .undo { top: auto; bottom: calc(6px + var(--sb)); right: calc(var(--dock) + var(--sr) + min(280px, 44%) + 6px); }
   .keys { grid-template-columns: repeat(3, 1fr); }
 }
+
+/* ---- the caption: what the next touch does, on the dock's top edge, for as long as the dock is in a modal state ----
+   Information only: a touch goes through it to the table. It sits where the eye already is (over the slots that
+   changed), left of the Undo pair, and steps up over the turn strip during a fight. */
+#app > .caption { position: absolute; left: calc(6px + var(--sl)); bottom: calc(var(--dock) + var(--sb) + 6px); max-width: calc(100% - 118px - var(--sl) - var(--sr)); padding: 5px 12px; border-radius: 14px; background: rgba(20, 16, 13, .86); color: #f3ebe0; font-size: 13px; line-height: 17px; pointer-events: none; box-shadow: inset 3px 0 0 var(--acc); }
+#app:has(.turn:not([hidden])) > .caption { bottom: calc(var(--dock) + var(--sb) + 62px); }
+@media (orientation: landscape) and (max-height: 520px) {
+  #app > .caption { bottom: calc(6px + var(--sb)); max-width: calc(100% - var(--dock) - var(--sr) - var(--sl) - 120px); }
+  #app:has(.turn:not([hidden])) > .caption { bottom: calc(62px + var(--sb)); }
+}
+
+/* ---- the turn strip's faces: who acts now, large and ringed in their colour; who comes next, small ---- */
+.turn .who { padding-left: 4px; }
+.turn .who i.face { flex: none; display: grid; place-items: center; width: 36px; height: 36px; border-radius: 50%; background: #2b211b no-repeat; box-shadow: 0 0 0 2px var(--c), 0 0 0 4px rgba(36, 27, 22, .9); font-style: normal; font-size: 20px; line-height: 1; }
+.turn .who i.next-up { width: 24px; height: 24px; font-size: 13px; box-shadow: 0 0 0 2px var(--c); opacity: .85; margin-left: -2px; }
+.turn .who span + i.next-up { margin-left: 2px; }
+
+/* ---- a player's own character, in the top corner (src/ui/portrait.ts) ---- */
+#app > .portrait { position: absolute; left: calc(8px + var(--sl)); top: calc(8px + var(--st)); display: flex; align-items: center; gap: 8px; max-width: 46vw; min-height: 48px; padding: 3px 12px 3px 3px; border-radius: 26px; background: rgba(36, 27, 22, .88); box-shadow: none; text-align: left; }
+.portrait i { flex: none; display: grid; place-items: center; width: 42px; height: 42px; border-radius: 50%; background: #2b211b no-repeat; box-shadow: 0 0 0 2px var(--c); font-style: normal; font-size: 22px; line-height: 1; }
+.portrait span { display: flex; flex-direction: column; min-width: 0; line-height: 1.15; }
+.portrait b, .portrait small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.portrait b { font-size: 14px; }
+.portrait small { font-size: 12px; opacity: .8; }
+.portrait small.low { color: #ff7a6b; opacity: 1; font-weight: 700; }
+/* The notices make room for it, to its right. */
+#app:has(> .portrait:not([hidden])) > :is(.notice, .notice-stack) { left: calc(50% + 50px + var(--sl) / 2); max-width: calc(100vw - 132px - var(--sl) - var(--sr)); }
+/* Building during a fight, the strip is only faces and Next: the rail and the caption need the room more than the names. */
+body[data-mode="build"] .turn .who > span { display: none; }

@@ -404,6 +404,9 @@ export const SKIES: Record<Sky, { bg: string; sun: string; sunI: number; hemi: s
 /** Where the haze starts and ends unless a theme says otherwise: far out, only to lose the table's edge in the dark. */
 export const HAZE = { near: 60, far: 170 };
 
+/** The tint of a carried selection's ghost where it would fit (red where it would not). */
+const FITS = '#6fe08a';
+
 export class Board {
   tool: Tool = 'move';
   /** A block or prop id, or 'erase', 'copy' (drag out an area) or 'paste' (stamp the copied slab). */
@@ -1851,7 +1854,7 @@ export class Board {
     return to && [to[0] - from[0], to[1] - from[1], to[2] - from[2]];
   }
   private carried = '';
-  /** Show where the selection would land: white where it fits, red where it does not. */
+  /** Show where the selection would land: green where it fits, red where it does not. */
   private carryGhost(): void {
     const d = this.carry();
     // (A big selection is only measured again when the finger reaches another cell.)
@@ -1859,7 +1862,7 @@ export class Board {
     const b = d && boundsOf(this.store, this.selection());
     if (!d || !b) { this.hideGhost(); return; }
     this.carried = d.join();
-    (this.ghost.material as THREE.MeshBasicMaterial).color.set(moveEdits(this.store, this.selection(), d) ? '#ffffff' : '#ff5a5a');
+    (this.ghost.material as THREE.MeshBasicMaterial).color.set(moveEdits(this.store, this.selection(), d) ? FITS : '#ff5a5a');
     const w = b.max[0] - b.min[0] + 1, h = b.max[1] - b.min[1] + 1, dp = b.max[2] - b.min[2] + 1;
     this.ghost.scale.set(w, h, dp);
     this.ghost.position.set(b.min[0] + d[0] + w / 2, b.min[1] + d[1], b.min[2] + d[2] + dp / 2);
@@ -3079,6 +3082,11 @@ export class Board {
     this.resize();
   }
 
+  private snapping: ((b: Blob | null) => void)[] = [];
+  /** The table as it is drawn next, as a JPEG (photo mode, ui/photo.ts). Draws one frame; costs nothing while nobody asks. */
+  snapshot(): Promise<Blob | null> {
+    return new Promise((done) => { this.snapping.push(done); this.invalidate(); });
+  }
   private frame(): void {
     const now = performance.now();
     const elapsed = now - this.last;
@@ -3173,6 +3181,8 @@ export class Board {
     this.camera.layers.enable(0);
     this.camera.layers.enable(OVERLAY);
     if (!this.look) this.renderer.render(this.scene, this.camera);
+    // A photo was asked for: the picture just drawn, read before the page shows it (and lets the buffer go).
+    if (this.snapping.length) { const want = this.snapping.splice(0); this.canvas.toBlob((b) => { for (const f of want) f(b); }, 'image/jpeg', 0.92); }
     if (!stir) this.hooks.onView();
     if (this.offered) this.onOffer(this.offered); // its button follows the piece across the screen
   }

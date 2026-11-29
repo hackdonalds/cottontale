@@ -84,3 +84,15 @@ export function searchPieces<T extends { name: string }>(items: readonly T[], qu
   return items.map((item, i) => ({ item, i, s: matchScore(item.name, query) })).filter((x) => x.s > 0)
     .sort((a, b) => b.s - a.s || a.i - b.i).map((x) => x.item);
 }
+
+/** How many pieces of the current kind the rail carries under the pinned and recent ones: enough to keep a thumb going, never the whole library. */
+export const MAX_RAIL_SHELF = 40;
+
+/**
+ * The rest of the rail while building: the pieces of one kind (`shelf`, in shelf order) that are not
+ * already on it above (`above`: the pinned and recent ones), at most `max`.
+ */
+export function railShelf(above: readonly string[], shelf: readonly string[], max = MAX_RAIL_SHELF): string[] {
+  const seen = new Set(above);
+  return shelf.filter((k) => !seen.has(k) && !!seen.add(k)).slice(0, max);
+}

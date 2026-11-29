@@ -1,0 +1,13 @@
+/* Photo mode (src/ui/photo.ts): no chrome but the shutter, the way back, and one line. */
+body.photo #app, body.photo #hud { display: none; }
+.photo-bar { position: fixed; left: 0; right: 0; bottom: calc(14px + var(--sb)); display: flex; justify-content: center; align-items: center; gap: 28px; pointer-events: none; z-index: 20; }
+.photo-bar > * { pointer-events: auto; }
+.photo-bar .shutter { width: 72px; height: 72px; padding: 0; border-radius: 50%; background: #f3ebe0; border: 5px solid rgba(36, 27, 22, .85); box-shadow: 0 0 0 3px #f3ebe0, 0 4px 14px rgba(0, 0, 0, .5); }
+.photo-bar .shutter:disabled { opacity: .6; }
+.photo-bar .close { width: 52px; height: 52px; padding: 0; border-radius: 50%; background: rgba(36, 27, 22, .85); display: grid; place-items: center; }
+.photo-bar .close svg { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; }
+.photo-bar .said { position: absolute; bottom: 88px; left: 50%; transform: translateX(-50%); white-space: nowrap; padding: 5px 12px; border-radius: 999px; background: rgba(20, 16, 13, .8); font-size: 13px; color: #f3ebe0; pointer-events: none; }
+.photo-flash { position: fixed; inset: 0; background: #fff; opacity: 0; pointer-events: none; z-index: 19; }
+.photo-flash.go { animation: flash .35s ease-out; }
+@keyframes flash { from { opacity: .7; } to { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .photo-flash.go { animation: none; } }

@@ -179,9 +179,10 @@ await section('systems', async () => {
 
   // With nothing selected, the dock opens the player's own character.
   await B.slot('done');
-  assert(await B.slots() === 'dice,sheet,ruler,chat,table', `a player's dock at rest has a Sheet slot while the table plays by rules (${await B.slots()})`);
-  await B.slot('sheet');
-  assert(await b.evaluate(() => !document.querySelector('#sheet').classList.contains('closed') && document.querySelector('#sheet [data-stat="str"]')?.value === '16'), 'the dock opens the sheet of the piece the player was handed');
+  // The player's own character is in the corner, and opens its sheet: the dock has no Sheet slot to spare for it.
+  assert(await B.slots() === 'dice,ruler,chat,table' && await b.evaluate(() => { const c = document.querySelector('#app .portrait'); return !c.hidden && /Knight/.test(c.textContent); }), `a player with a character has it in the corner, in place of a Sheet slot (${await B.slots()})`);
+  await b.click('#app .portrait');
+  assert(await ok(b, () => !document.querySelector('#sheet').classList.contains('closed') && document.querySelector('#sheet [data-stat="str"]')?.value === '16'), 'the portrait opens the sheet of the piece the player was handed');
   // A condition the GM puts on the piece shows for the player: on the piece, and in how they roll.
   assert(await tapMini(a, A) && await A.slots() === 'hp,conditions,hide,sheet,more,done', `the GM's dock for a figure has six slots with rules in play (${await A.slots()})`);
   await A.slot('conditions');
@@ -450,6 +451,7 @@ await section('boards', async () => {
   await A.slot('table');
   await a.click('#app .drawer .line.now button[title="Bring everyone here"]');
   assert(await ok(b, () => [...window.__ct.store.keys('b:')].length === 1 && window.__ct.board.minis.size === 0) && await shows(b, 1), 'the GM brings everyone to the new board');
+  assert(await ok(b, () => { const c = document.querySelector('#app .title-card'); return !c.hidden && c.textContent.includes('Board 2'); }, undefined, 3000), 'and the player sees its name over the scene as they arrive');
   assert(await ok(b, () => JSON.parse(window.__ct.board.skySig)[0] === 'night' && window.__ct.store.get('set:sky') === null), 'and its atmosphere comes with it');
   await closeDrawer(a);
   await A.slot('quick');
