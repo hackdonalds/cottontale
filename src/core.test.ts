@@ -5,7 +5,8 @@ import { kindOf, known as has, namespaceOf, onRegistry, pieceId, registerPack, r
 import { decode, kindsFor, reading, results, rollValues, shape, simulate, type Kind } from './dice';
 import { deriveRoom, pack, seal, unpack, unseal } from './net';
 import { canControl, columnTop, dressing, edgeBetween, ek, grow, levelTo, resurface, sculpt, eyesOf, canBuild, fullPowers, measure, miniShown, nextTurn, roomEdges, sees, turnOrder, type MiniVal } from './rules';
-import { buildTerrain } from './terrain';
+import { GROUND_IDS, buildTerrain } from './terrain';
+import { MAX_GROUNDS } from './groundlook';
 import { MAX_ROOM_KINDS, PRESETS, THEMES, addPresets, generate as build, loadPresets, parsePreset, roomName, type GenOpts, type GenRoom, type KnownPiece, type Preset, type Theme } from './gen';
 import { EDGES, edgeBetween as between, nextLight } from './rules';
 import { SOUNDSCAPES, SOUND_LIMITS, Sound, addSounds, loadSounds, parseEffect, parseRecipe, parseSounds, type Scape } from './sound';
@@ -673,9 +674,49 @@ describe('terrain', () => {
   it('turns a step into a bank that meets halfway, and keeps a level pad under each cell', () => {
     const t = buildTerrain(cols([[0, 0, 0, 'grass'], [1, 1, 0, 'grass']]), () => 0);
     expect(t.sloped).toEqual(new Set(['0,0', '1,0']));
-    expect(heights(t, 1, 0.5).filter((h) => h === 1.5).length).toBe(1); // the shared edge, one vertex, between 1 and 2
-    expect(heights(t, 0.2, 0.2)).toEqual([1]); // the low cell's pad
-    expect(heights(t, 1.8, 0.8)).toEqual([2]); // the high cell's pad
+    expect(heights(t, 1, 0.3)).toEqual([1.5]); // the shared edge, one vertex, between 1 and 2
+    expect(heights(t, 0.3, 0.3)).toEqual([1]); // the low cell's pad
+    expect(heights(t, 1.7, 0.7)).toEqual([2]); // the high cell's pad
+    const up = heights(t, 0.85, 0.3)[0]; // the bank eases out of the pad: gentler there than further up
+    expect(up - 1).toBeGreaterThan(0);
+    expect(up - 1).toBeLessThan(1.5 - up);
+  });
+
+  it('lets a drop of two levels or more stand as a cliff, owned by the cell above', () => {
+    const t = buildTerrain(cols([[0, 0, 0, 'grass'], [1, 3, 0, 'grass']]), () => 0);
+    const at = heights(t, 1, 0.3), top = Math.max(...at), foot = Math.min(...at);
+    expect(top).toBeGreaterThan(3.7); // the brow only rounds off
+    expect(top).toBeLessThan(4);
+    expect(foot).toBeLessThan(1.3); // and the foot only gathers a little scree
+    // (Both cells also have cut faces down to the bare table: the cliff is what reaches above the low cell.)
+    const p = t.geometry.getAttribute('position'), idx = t.geometry.getIndex()!;
+    const faces = t.cells.filter((_, i) => t.side[i] && [0, 1, 2].some((j) => p.getY(idx.getX(i * 3 + j)) > 1.5));
+    expect(faces.length).toBeGreaterThan(0);
+    expect(faces.every((c) => c.join() === '1,3,0')).toBe(true);
+    expect(heights(t, 0.3, 0.3)).toEqual([1]);
+    expect(heights(t, 1.7, 0.7)).toEqual([4]);
+  });
+
+  it('hands the shader a map of the grounds: which each cell is and how high, and nothing for what is not ground', () => {
+    const { map, geometry } = buildTerrain(cols([[2, 0, 5, 'grass'], [3, 2, 5, 'ice'], [3, 0, 6, 'wood']]), () => 0);
+    expect([map.x0, map.z0, map.w, map.h]).toEqual([2, 5, 2, 2]);
+    const at = (x: number, z: number) => [...map.data.slice(((z - map.z0) * map.w + x - map.x0) * 4, ((z - map.z0) * map.w + x - map.x0) * 4 + 2)];
+    expect(at(2, 5)).toEqual([GROUND_IDS.indexOf('grass'), 1]);
+    expect(at(3, 5)).toEqual([GROUND_IDS.indexOf('ice'), 3]);
+    expect(at(3, 6)[0]).toBe(255); // a floor
+    expect(at(2, 6)[0]).toBe(255); // bare table
+    expect(GROUND_IDS.length).toBeLessThanOrEqual(MAX_GROUNDS);
+    // What the lie of the land lays over the ground: nothing on a level pad, everything on a face.
+    const over = geometry.getAttribute('over'), p = geometry.getAttribute('position');
+    expect(over.count).toBe(p.count);
+    for (let i = 0; i < p.count; i++) if (Math.abs(p.getX(i) - 2.5) < 0.19 && Math.abs(p.getZ(i) - 5.5) < 0.19) expect(over.getW(i)).toBe(0);
+    expect(Math.max(...(over.array as Float32Array).filter((_, i) => i % 4 === 3))).toBe(1);
+  });
+
+  it('builds the same land whatever order the columns come in', () => {
+    const cells: [number, number, number, string][] = [[0, 0, 0, 'grass'], [1, 1, 0, 'sand'], [0, 3, 1, 'dirt'], [1, 0, 1, 'water'], [2, 1, 1, 'wood']];
+    const sum = (t: ReturnType<typeof buildTerrain>) => [...(t.geometry.getAttribute('position').array as Float32Array)].map((n) => Math.round(n * 1000)).sort((a, b) => a - b).join();
+    expect(sum(buildTerrain(cols(cells), () => 0))).toBe(sum(buildTerrain(cols([...cells].reverse()), () => 0)));
   });
 
   it('does not let floors lift the ground beside them, and closes the gap with a cut face', () => {

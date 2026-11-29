@@ -35,6 +35,7 @@ first, then enhance for larger screens.
 - `src/store.ts` shared last-writer-wins state · `src/net.ts` Nostr transport
 - `src/rules.ts` pure table rules (GM, visibility, line of sight, turns) — unit-test here
 - `src/board.ts` 3D view and pointer input · `src/dice.ts` physics dice
+- `src/terrain.ts` natural ground as one mesh, pure geometry from the columns: a level pad in every cell, eased banks between, a cliff of rock where the drop is two levels or more; also the map of grounds (a texel a cell) — unit-test here. `src/groundlook.ts` is its shader: it reads that map for every pixel, so borders between grounds wander and each ground draws its own surface (`grain` in `GROUND`). A new ground is an entry in `GROUND`, never a mesh or a material
 - `src/main.ts` where the app starts (device plumbing, then the lobby) · `src/catalog.ts` blocks, props, minis (and their shelves)
 - `src/kit.ts` loads the modelled pieces (`public/kit/*.glb`), built by the Blender scripts in `assets/blender`
 - `src/gen.ts` seeded scene generators: four ways of laying a scene out (wilderness, dungeon, cave, building) are code — pure, whole numbers only, return ordinary edits. Everything thematic is a *preset*, data (`public/gens/*.json`, listed in `index.json`; a theme may carry its own in `gens`): pieces, room kinds and their furnishing, names, slider labels, icon. `generate(opts, preset, …)` is handed its preset and never looks one up; `parsePreset(raw, known)` reads untrusted ones. Never name a piece in the engine — unit-test here (old seeds are pinned by hash)

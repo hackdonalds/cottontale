@@ -5,6 +5,7 @@ import { BLOCKS, BLOCK_SHELVES, MINIS, PROPS, STANDIN_HEIGHT, makeMini, makeProp
 import { KIT, TINT_COLORS, WILD, kit, kitPending, onKitPack, rand, setSeason, setWind, withDetail, type Season } from './kit';
 import { Glide, ambientDue, ambientLive, flicker, nudge, outOfView, readView, safeArea, type Ambience } from './glide';
 import { GROUND, buildTerrain, type Column, type Terrain } from './terrain';
+import { setGroundMap, withGround } from './groundlook';
 import { BoulderView } from './boulder';
 import { DiceView, type Solid, type Kind, type Start } from './dice';
 import { Debris } from './debris';
@@ -520,7 +521,7 @@ export class Board {
   /** Natural ground, drawn as one smooth surface instead of cubes (see terrain.ts). */
   private columns = new Map<string, Column>();
   private terrain: (Terrain & { mesh: THREE.Mesh }) | null = null;
-  private terrainMat = withDetail(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.92 }), true);
+  private terrainMat = withGround(withDetail(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.92 }), true));
   private terrainDirty = true;
   private sunAt = new THREE.Vector3(1e9, 0, 0);
   /** Rendering resolution steps down if this device cannot keep up (see `adapt`). */
@@ -1091,6 +1092,7 @@ export class Board {
       return w;
     };
     const built = buildTerrain(this.columns, worn);
+    setGroundMap(built.map);
     if (this.terrain) {
       this.scene.remove(this.terrain.mesh);
       this.terrain.geometry.dispose();
