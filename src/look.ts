@@ -54,7 +54,7 @@ export class Look {
     ao.updateGtaoMaterial({ radius: 0.55, distanceExponent: 1.4, thickness: 1.2, scale: 1.25, samples: 12 });
     this.composer.addPass(ao);
     this.composer.addPass((this.bloom = new UnrealBloomPass(size, 0.32, 0.7, 0.92)));
-    this.bokeh = new BokehPass(scene, camera, { focus: 14, aperture: 0.0006, maxblur: 0.0045 });
+    this.bokeh = new BokehPass(scene, camera, { focus: 14, aperture: 0.00025, maxblur: 0.0018 });
     this.composer.addPass(this.bokeh);
     // Grading comes last, on the finished picture: its curves are made for values between
     // black and white, and the light before tone mapping runs far brighter than white.

@@ -95,6 +95,8 @@ const GLOWS: Record<string, [color: string, power: number, height: number]> = {
   torch: ['#ffae5e', 11, 1.0], campfire: ['#ff9440', 14, 0.45], candles: ['#ffc98a', 6, 0.5], cauldron: ['#9dff8a', 5, 0.6],
   crystal: ['#7fd8ff', 7, 0.6], portal: ['#b594ff', 9, 0.8], hoard: ['#ffd76a', 3, 0.3],
 };
+/** How high over a glowing liquid its lamp hangs: far enough to light the banks and not burn out the surface under it. */
+const POOL_LAMP = 1.6;
 /** Brushes that shape or dress the land (see rules.ts). */
 /** With a liquid in sight an idle table is drawn this often (about 25 times a second): enough for water to flow. */
 const FLOW_MS = 38;
@@ -472,6 +474,8 @@ export class Board {
   private lookLevel = 2;
   private lamps: THREE.PointLight[] = [];
   private spill = 0.2;
+  /** How much of a lamp's strength the sky leaves it (see setSky). */
+  private dim = 0.8;
   /** What the sky was last set to, so setting it again costs nothing. */
   private skySig = '';
   /** What a panel covers of the screen (see setInset). */
@@ -860,6 +864,9 @@ export class Board {
     this.hemi.color.set(s.hemi);
     this.hemi.intensity = s.hemiI;
     this.spill = s.spill;
+    // A flame lights little under a high sun and a room after dark.
+    this.dim = 0.8 * (1 - 0.55 * Math.min(1, s.sunI / 4));
+    if (this.controls) this.relight(); // (the first sky is set while the board is still being put together)
     this.scene.environmentIntensity = s.sheen;
     this.look?.setGlow(this.spill * (0.5 + 0.5 * Math.min(this.glow, 2)));
     this.invalidate();
@@ -989,13 +996,13 @@ export class Board {
     for (const [id, l] of this.liquids) {
       const glow = LIQUID[id].glow;
       if (!glow) continue;
-      for (const [x, y, z] of l.lights) { const p = new THREE.Vector3(x, y, z); near.push({ d: p.distanceToSquared(at), p, glow: [glow[0], glow[1], 0.5] }); }
+      for (const [x, y, z] of l.lights) { const p = new THREE.Vector3(x, y, z); near.push({ d: p.distanceToSquared(at), p, glow: [glow[0], glow[1], POOL_LAMP] }); }
     }
     near.sort((a, b) => a.d - b.d);
     let moved = false;
     this.lamps.forEach((lamp, i) => {
       const n = near[i];
-      lamp.intensity = lamp.userData.base = n ? n.glow[1] * this.glow : 0; // (breathe() flickers around the base)
+      lamp.intensity = lamp.userData.base = n ? n.glow[1] * this.glow * this.dim : 0; // (breathe() flickers around the base)
       lamp.visible = !!n && this.glow > 0; // a lamp with nothing to light costs nothing
       if (!n) return;
       const y = n.p.y + n.glow[2];
