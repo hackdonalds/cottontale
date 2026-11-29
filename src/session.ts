@@ -18,6 +18,7 @@ import { DEFAULT_RELAYS, Net, deriveRoom, hex, pack, unhex, unpack, type Msg } f
 import { SOUNDSCAPES, Sound, addSounds, loadSounds } from './sound';
 import { TableSounds, isTableSoundId } from './sounds';
 import { Store, type Row } from './store';
+import { LAND_NS, registerLands, type Lands } from './lands';
 import { activeTheme, atmo, loadThemes, moodEdits, setAtmo, themeLook, type GameTheme, type Known } from './theme';
 import * as packs from './packs';
 import './model'; // the piece kind for the GM's own 3D models (the rest of it loads when one is drawn or imported)
@@ -715,6 +716,17 @@ export async function startSession({ canvas, name, code, relays, color: myColor,
   const knownPiece: KnownPiece = (kind, id) => known[kind]!(id);
   /** The theme of the board in front of us (each board has its own atmosphere, see theme.ts). */
   const gameTheme = (): GameTheme | null => activeTheme(atmo(store, 'theme', null), known);
+  /** The grounds and liquids the board's theme brings: in the library, and drawn, for as long as that theme is on. */
+  let landsNow = '';
+  const bringLands = (lands?: Lands): void => {
+    const sig = lands ? JSON.stringify(lands) : '';
+    if (sig === landsNow) return;
+    landsNow = sig;
+    const names = registerLands(LAND_NS, lands ?? null).map((id) => id.slice(LAND_NS.length + 1));
+    if (!names.length) { registry.unregisterPack(LAND_NS); return; }
+    const all = { ...lands!.grounds, ...lands!.liquids };
+    registry.registerPack(LAND_NS, { blocks: Object.fromEntries(names.map((n) => [n, { name: all[n].name, color: all[n].color }])), shelves: { blocks: { Terrain: names } } });
+  };
   /** The themes on offer (public/themes): data that arrives after the table is up, never part of the app. */
   let gameThemes: GameTheme[] = [];
   // Sound recipes and generator presets are files too (public/sounds, public/gens). Themes name them, so they come first.
@@ -788,6 +800,7 @@ export async function startSession({ canvas, name, code, relays, color: myColor,
     board.setGrade(look.grade);
     board.setDice(look.dice);
     board.setSeason(atmo<Season>(store, 'season', 'summer'));
+    bringLands(gameTheme()?.lands);
     sound.theme(gameTheme()?.sounds);
     tableSounds.refresh(); // the table's own sounds come before the theme's
     sound.scape(atmo(store, 'amb', 'off'));

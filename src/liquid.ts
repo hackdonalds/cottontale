@@ -9,15 +9,8 @@
 // side by side, the higher pours into the lower. Pure geometry from the columns it is given.
 import * as THREE from 'three';
 
-/**
- * `low`: how far below the top of its block the surface lies. `bed`: the ground it lies on where nobody
- * built one (a pool painted straight onto the table). `glow`: the light it sheds, if any (colour, strength).
- */
-export interface LiquidDef { low: number; bed: string; glow?: [color: string, power: number] }
-export const LIQUID: Record<string, LiquidDef> = {
-  water: { low: 0.24, bed: 'mud' },
-  lava: { low: 0.12, bed: 'basalt', glow: ['#ff7a2a', 10] },
-};
+import { LIQUID } from './lands';
+export { LIQUID, type LiquidDef } from './lands';
 
 /** A column whose top is liquid, as the sheet needs it: the level of its topmost block. */
 export interface Pool { y: number; id: string }

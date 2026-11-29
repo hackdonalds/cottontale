@@ -505,6 +505,20 @@ describe('triggers', () => {
   const ogre = (extra: Partial<MiniVal> = {}): Piece => ({ id: 'o', name: 'Ogre', v: mini({ hp: 20, mhp: 30, ...extra }) });
   const damage = (total: number, id = 'r:1', target = ogre()): GameEvent => ({ on: 'roll', id, self: hero(), target, roll: { id: 'damage', total, nat: total, ones: 0 } });
 
+  it('lets a trigger ask what a piece stands on: on(tag)', () => {
+    const burning = sys({ ...HEARTS, triggers: [{ on: 'turn.start', if: 'on(hazard) && !on(wet)', do: [{ stat: 'hearts', op: 'add', value: -1 }, { say: '{name} is burnt.' }] }] });
+    const turn = (on?: string[]): GameEvent => ({ on: 'turn.start', id: 't:1', self: { ...hero({ hp: 3, mhp: 3 }), on } });
+    const out = fire(burning, turn(['hazard', 'hot']));
+    expect(out.lines).toEqual(['Hero is burnt.']);
+    expect(out.minis[0].v.hp).toBe(2);
+    expect(fire(burning, turn(['difficult'])).lines).toEqual([]);
+    expect(fire(burning, turn(['hazard', 'wet'])).lines).toEqual([]);
+    expect(fire(burning, turn()).lines).toEqual([]); // nobody said where it stands: nowhere in particular
+    expect(scriptCtx(burning, turn(['hazard'])).self?.ground).toEqual(['hazard']);
+    expect(evalExpr('on(hazard)', scope({}))).toBe(0); // a sheet on its own stands nowhere
+    expect(parseSystem({ ...HEARTS, sections: [{ name: '', fields: [{ id: 'on', name: 'On', type: 'number' }] }] })?.sections[0]?.fields.some((f) => f.id === 'on') ?? false).toBe(false); // the word is taken
+  });
+
   it('applies damage to the target and says so', () => {
     const out = fire(lantern, damage(6));
     expect(out.lines).toEqual(['Ogre takes 6 damage.']);
@@ -584,7 +598,7 @@ describe('triggers', () => {
     const out = fire(t, ev);
     expect(out.scripts).toEqual(['regrow']); // with no runner this is all that happens to it
     expect(out.minis[0].v.hp).toBe(4);
-    expect(scriptCtx(t, ev)).toEqual({ on: 'turn.start', event: 'e1', self: { id: 'a', name: 'Moss', stats: { life: 5, 'life.max': 5 }, conds: [] }, target: undefined });
+    expect(scriptCtx(t, ev)).toEqual({ on: 'turn.start', event: 'e1', self: { id: 'a', name: 'Moss', stats: { life: 5, 'life.max': 5 }, conds: [], ground: [] }, target: undefined });
     // What a script answers is data like any other: parsed, then applied under an id of its own.
     const answer = parseEdits(JSON.parse('[{"stat":"life","op":"add","value":2},{"cond":"odd","on":true},{"exec":"rm"},{"say":"{name} regrows"}]'));
     const follow = runEdits(t, { ...ev, id: 'e1~0', self: out.minis[0] }, answer);

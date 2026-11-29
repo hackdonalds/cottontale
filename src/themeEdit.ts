@@ -164,7 +164,7 @@ export function captureTheme(at: Atmosphere, base: GameTheme | null, id: string,
     v: THEME_FORMAT, id, name, icon: base?.icon ?? '🎲',
     mood: { sky: at.sky, season: at.season, glow: at.glow, amb: at.amb, light: showing ? base.mood.light : undefined, fog: showing ? base.mood.fog : undefined, grade: base?.mood.grade },
     pieces: structuredClone(base?.pieces ?? { blocks: [], props: [], minis: [] }),
-    gen: base?.gen ?? '', dice: base?.dice, sounds: base?.sounds, gens: base?.gens,
+    gen: base?.gen ?? '', dice: base?.dice, sounds: base?.sounds, gens: base?.gens, lands: base?.lands,
   }, known);
 }
 

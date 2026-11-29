@@ -4,7 +4,7 @@
 // piece back). The burst of debris is for show: every device works it out for itself from
 // which piece broke, and nothing about it is stored or needs to match between devices.
 import { BLOCKS, PROPS } from './catalog';
-import { GROUND } from './terrain';
+import { GROUND, LIQUID } from './lands';
 import { EDGES, type CellVal } from './rules';
 
 type V3 = [number, number, number];
@@ -12,7 +12,6 @@ type V3 = [number, number, number];
 /** Props of stone leave a boulder behind, and what held a body leaves its bones. Everything else is simply gone. */
 const STONE = new Set(['pillar', 'statue', 'well', 'fountain', 'tombstone', 'altar', 'arch', 'stalagmite']);
 const GRIM = new Set(['coffin', 'cage']);
-const LIQUID = new Set(['water', 'lava']);
 
 /**
  * What breaking the piece `id` at `key` leaves in its place: another piece, `null` for nothing,
@@ -21,7 +20,7 @@ const LIQUID = new Set(['water', 'lava']);
 export function broken(key: string, id: string): CellVal | null | undefined {
   if (key.startsWith('w:')) return EDGES[id] ? null : undefined;
   if (!key.startsWith('b:')) return undefined;
-  if (BLOCKS[id]) return GROUND[id] || LIQUID.has(id) ? undefined : null;
+  if (BLOCKS[id]) return GROUND[id] || LIQUID[id] ? undefined : null;
   if (!PROPS[id]) return undefined;
   return STONE.has(id) ? { i: 'rock' } : GRIM.has(id) ? { i: 'bones' } : null;
 }

@@ -4,9 +4,10 @@ import { BLOCKS, BLOCK_SHELVES, MINIS, MINI_SHELVES, PROPS, PROP_SHELVES, makeMi
 import { kindOf, known as has, namespaceOf, onRegistry, pieceId, registerPack, registered, unregisterPack } from './registry';
 import { decode, kindsFor, reading, results, rollValues, shape, simulate, type Kind } from './dice';
 import { deriveRoom, pack, seal, unpack, unseal } from './net';
-import { canControl, columnTop, dressing, edgeBetween, ek, grow, levelTo, poolBed, resurface, sculpt, eyesOf, canBuild, fullPowers, measure, miniShown, nextTurn, roomEdges, sees, turnOrder, type MiniVal } from './rules';
+import { canControl, columnTop, dressing, edgeBetween, ek, grow, levelTo, poolBed, resurface, sculpt, standsOn, eyesOf, canBuild, fullPowers, measure, miniShown, nextTurn, roomEdges, sees, turnOrder, type MiniVal } from './rules';
 import { GROUND_IDS, buildTerrain, type Column } from './terrain';
 import { LIQUID, buildLiquid } from './liquid';
+import { GRAINS, GROUND, MAX_THEME_LANDS, parseGround, parseLands, parseLiquid, registerLands, tagsOf } from './lands';
 import { MAX_GROUNDS } from './groundlook';
 import { MAX_ROOM_KINDS, PRESETS, THEMES, addPresets, generate as build, loadPresets, parsePreset, roomName, type GenOpts, type GenRoom, type KnownPiece, type Preset, type Theme } from './gen';
 import { EDGES, edgeBetween as between, nextLight } from './rules';
@@ -655,6 +656,68 @@ describe('library', () => {
   it('packs slabs into text and back', async () => {
     const slab = { w: 2, h: 1, d: 1, cells: [[0, 0, 0, { i: 'stone' }], [1, 0, 0, { i: 'door', r: 1 }]] };
     expect(await unpack(await pack(slab))).toEqual(slab);
+  });
+});
+
+describe('lands as data', () => {
+  it('reads a ground or a liquid strictly: clamped to what the shaders are made for, or not at all', () => {
+    expect(parseGround({ name: 'Slime', color: '#11AA22', kind: 9, grain: 99, rough: -3, rise: 7, size: 1000, tags: ['hazard', 'Not A Tag', 'hazard', 7] }))
+      .toEqual({ name: 'Slime', color: '#11aa22', kind: 2, grain: GRAINS - 1, rough: 0, rise: 0.5, size: 12, tags: ['hazard'] });
+    expect(parseGround({ name: 'No colour' })).toBeNull();
+    expect(parseGround({ name: 'x', color: 'red' })).toBeNull();
+    const blood = parseLiquid({ name: 'Blood', color: '#700000', low: 9, bed: 'mud', glow: ['#ff0000', 500], look: { kind: 'steam', shallow: '#a00000', deep: '#300000', clear: 4, speed: -1 } })!;
+    expect(blood.low).toBe(0.6);
+    expect(blood.glow).toEqual(['#ff0000', 20]);
+    expect(blood.look).toMatchObject({ kind: 'water', clear: 1, speed: 0, foam: 1 });
+    expect(parseLiquid({ name: 'x', color: '#000000' })).toBeNull(); // nothing says how it looks
+  });
+
+  it('ships only lands that read back as written, each a block on the Terrain shelf', async () => {
+    const raw = await file('src/lands.json') as { grounds: Record<string, unknown>; liquids: Record<string, unknown> };
+    for (const [id, g] of Object.entries(raw.grounds)) expect(parseGround(g), id).toEqual(g);
+    for (const [id, l] of Object.entries(raw.liquids)) {
+      expect(parseLiquid(l), id).toEqual(l);
+      expect(GROUND[LIQUID[id].bed], `${id} lies on a ground there is`).toBeTruthy();
+    }
+    for (const id of [...Object.keys(GROUND), ...Object.keys(LIQUID)]) {
+      expect(BLOCKS[id], id).toBeTruthy();
+      expect(BLOCK_SHELVES.Terrain).toContain(id);
+      expect(PROPS[id] ?? MINIS[id] ?? EDGES[id], `${id} is the name of one thing only`).toBeUndefined();
+    }
+    expect(Object.keys(GROUND).length).toBeLessThanOrEqual(MAX_GROUNDS - MAX_THEME_LANDS); // room left for a theme's own
+  });
+
+  it('brings a theme\'s lands in under a namespace and takes them out again, without moving anyone\'s number', () => {
+    const lands = parseLands({ grounds: { slime: { name: 'Slime', color: '#11aa22', grain: 8 }, 'Bad Name': { name: 'x', color: '#000000' }, grass: { name: 'Mine', color: '#000000' } },
+      liquids: { blood: { name: 'Blood', color: '#700000', look: { shallow: '#a00000', deep: '#300000' }, tags: ['hazard'] } } })!;
+    expect(Object.keys(lands.grounds)).toEqual(['slime', 'grass']);
+    const before = [...GROUND_IDS];
+    expect(registerLands('land', lands)).toEqual(['land:slime', 'land:grass', 'land:blood']);
+    expect(GROUND.grass.name).toBe('Grass'); // the core's own is untouched: a theme's is `land:grass`
+    expect(GROUND_IDS.slice(0, before.length)).toEqual(before);
+    expect(tagsOf('land:blood')).toEqual(['hazard']);
+    const t = buildTerrain(new Map([['0,0', { y: 0, id: 'land:slime' }]]), () => 0);
+    expect(t.map.data[0]).toBe(GROUND_IDS.indexOf('land:slime'));
+    registerLands('land', null);
+    expect(GROUND['land:slime']).toBeUndefined();
+    expect(LIQUID['land:blood']).toBeUndefined();
+    expect(GROUND_IDS.slice(0, before.length)).toEqual(before);
+    expect(registerLands('land', parseLands({ grounds: { ooze: { name: 'Ooze', color: '#223344' } } }))).toEqual(['land:ooze']);
+    expect(GROUND_IDS.indexOf('land:ooze')).toBe(before.length); // the freed number is used again
+    registerLands('land', null);
+  });
+
+  it('tells a system what a figure stands on', () => {
+    const s = new Store('gm');
+    s.set('b:0,0,0', { i: 'grass' });
+    s.set('b:1,0,0', { i: 'lava' });
+    s.set('b:2,0,0', { i: 'water' });
+    s.set('b:2,1,0', { i: 'water' });
+    expect(standsOn(s, { x: 0, y: 1, z: 0 })).toEqual([]);
+    expect(standsOn(s, { x: 1, y: 1, z: 0 })).toEqual(['hazard', 'hot']);
+    expect(standsOn(s, { x: 2, y: 2, z: 0 })).toEqual(['wet', 'difficult', 'deep']);
+    expect(standsOn(s, { x: 1, y: 1, z: 0, e: 2 })).toEqual([]); // flying over it
+    expect(standsOn(s, { x: 5, y: 1, z: 5 })).toEqual([]);
   });
 });
 

@@ -7,7 +7,8 @@ import { Glide, ambientDue, ambientLive, flicker, nudge, outOfView, readView, sa
 import { GROUND, buildTerrain, type Column, type Terrain } from './terrain';
 import { setGroundMap, withGround } from './groundlook';
 import { LIQUID, buildLiquid, type LiquidMesh, type Pool } from './liquid';
-import { LIQUID_LOOK, MAX_WADERS, setLiquidClock, setWaders } from './liquidlook';
+import { MAX_WADERS, liquidMaterial, setLiquidClock, setWaders } from './liquidlook';
+import { onLands } from './lands';
 import { BoulderView } from './boulder';
 import { DiceView, type Solid, type Kind, type Start } from './dice';
 import { Debris } from './debris';
@@ -701,7 +702,7 @@ export class Board {
     for (const id of Object.keys(BLOCKS)) this.layers.set(id, new Layer(id, this.scene, GROUND[id] ? buried : LIQUID[id] ? pooled : hidden));
     this.layerFor = (id) => { // a block that registered after the table was laid
       let l = this.layers.get(id);
-      if (!l) this.layers.set(id, (l = new Layer(id, this.scene, hidden)));
+      if (!l) this.layers.set(id, (l = new Layer(id, this.scene, GROUND[id] ? buried : LIQUID[id] ? pooled : hidden)));
       return l;
     };
     this.dice = new DiceView(this.scene);
@@ -723,6 +724,13 @@ export class Board {
       }
       this.coverDirty = this.edgesDirty = true;
       this.loose.kitChanged();
+      this.touched();
+    });
+    // The lands there are have changed (a theme brought its own, or took them away): lay the ground again.
+    onLands(() => {
+      for (const m of this.liquidMats.values()) m.dispose();
+      this.liquidMats.clear();
+      this.terrainDirty = this.coverDirty = true;
       this.touched();
     });
     // A pack of pieces has registered, changed or left: draw what this board has of it afresh,
@@ -1146,7 +1154,7 @@ export class Board {
       const sheet = pools.size ? buildLiquid(id, pools, built.height, (x, z) => !this.columns.has(`${x},${z}`)) : null;
       if (!sheet) continue;
       let mat = this.liquidMats.get(id);
-      if (!mat) this.liquidMats.set(id, mat = (LIQUID_LOOK[id] ?? LIQUID_LOOK.water)());
+      if (!mat) this.liquidMats.set(id, mat = liquidMaterial(LIQUID[id]));
       const m = new THREE.Mesh(sheet.geometry, mat);
       m.receiveShadow = true;
       m.renderOrder = 2; // after the land it lies on

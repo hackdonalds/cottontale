@@ -41,7 +41,7 @@ const own = (o: object, k: string) => Object.prototype.hasOwnProperty.call(o, k)
 //   rounding       floor(a/b)  ceil(a/b)  round(a/b)   decide how that one division rounds
 //   comparisons    < <= > >= == !=    give 1 or 0
 //   logic          && || !  and  cond ? a : b
-//   functions      min(a, …) max(a, …) abs(x) clamp(x, lo, hi) has(condition)
+//   functions      min(a, …) max(a, …) abs(x) clamp(x, lo, hi) has(condition) on(terrain tag)
 //
 // An expression can only read numbers through the `Scope` it is given: it has no access to
 // anything else, cannot loop, and is cut off (giving 0) after a fixed number of steps.
@@ -50,13 +50,15 @@ type Node =
   | { t: 'n'; v: number }
   | { t: 'id'; v: string }
   | { t: 'has'; v: string }
+  | { t: 'on'; v: string }
   | { t: 'un'; o: string; a: Node }
   | { t: 'bin'; o: string; a: Node; b: Node }
   | { t: 'if'; c: Node; a: Node; b: Node }
   | { t: 'fn'; f: string; a: Node[] };
 
 /** What an expression can see: numbers by name, and whether a condition is on. */
-export interface Scope { num(name: string): number; has(cond: string): boolean }
+/** (`on`: does the piece stand on land or in a liquid with this tag? Only an event knows where pieces stand.) */
+export interface Scope { num(name: string): number; has(cond: string): boolean; on?(tag: string): boolean }
 export interface Budget { n: number }
 
 const FUNCS: Record<string, [least: number, most: number]> = { min: [1, 8], max: [1, 8], abs: [1, 1], floor: [1, 1], ceil: [1, 1], round: [1, 1], clamp: [3, 3] };
@@ -123,11 +125,11 @@ function parseTokens(src: string): Node {
     const name = t.replace(/^@/, '');
     if (toks[i] !== '(') return made({ t: 'id', v: name });
     i++;
-    if (name === 'has') {
+    if (name === 'has' || name === 'on') {
       const c = toks[i++];
       if (!c || !/^[@A-Za-z_]/.test(c)) throw 0;
       eat(')');
-      return made({ t: 'has', v: c.replace(/^@/, '') });
+      return made({ t: name, v: c.replace(/^@/, '') });
     }
     const f = own(FUNCS, name) ? FUNCS[name] : null;
     if (!f) throw 0;
@@ -157,6 +159,7 @@ function run(n: Node, sc: Scope, b: Budget): number {
     case 'n': return n.v;
     case 'id': return int(sc.num(n.v));
     case 'has': return sc.has(n.v) ? 1 : 0;
+    case 'on': return sc.on?.(n.v) ? 1 : 0;
     case 'un': { const a = run(n.a, sc, b); return n.o === '-' ? -a : a ? 0 : 1; }
     case 'if': return run(n.c, sc, b) ? run(n.a, sc, b) : run(n.b, sc, b);
     case 'fn': {
@@ -488,7 +491,7 @@ export interface SystemRef { id: string; name: string; about?: string; file: str
 
 const FIELD_ID = /^[a-z][a-z0-9_]{0,15}(\.[a-z][a-z0-9_]{0,7})?$/;
 const PLAIN_ID = /^[a-z][a-z0-9_]{0,15}$/;
-const RESERVED = new Set(['target', 'roll', 'self', 'name', 'has', ...Object.keys(FUNCS)]);
+const RESERVED = new Set(['target', 'roll', 'self', 'name', 'has', 'on', ...Object.keys(FUNCS)]);
 const OPS: Op[] = ['set', 'mul', 'add', 'min', 'max']; // also the order they apply in at equal priority
 
 const text = (x: unknown, most: number): string => (typeof x === 'string' ? x.replace(/[\u0000-\u001f\u007f]/g, ' ').trim().slice(0, most) : '');
@@ -818,7 +821,7 @@ export function derive(sys: System, v: Vals): Sheet {
 }
 
 /** What formulas, rolls and triggers can read: the actor's stats, `target.…` and `roll.…`. */
-export function scopeOf(self: Sheet | null, target: Sheet | null = null, roll: RollFacts | null = null): Scope {
+export function scopeOf(self: Sheet | null, target: Sheet | null = null, roll: RollFacts | null = null, ground: { self?: string[]; target?: string[] } = {}): Scope {
   const facts = (name: string): number => {
     if (!roll) return 0;
     switch (name) {
@@ -835,6 +838,7 @@ export function scopeOf(self: Sheet | null, target: Sheet | null = null, roll: R
   return {
     num: (name) => { if (name.startsWith('roll.')) return facts(name.slice(5)); const [s, n] = cut(name); return s?.num.get(n) ?? 0; },
     has: (name) => { const [s, n] = cut(name); return !!s && s.conds.includes(n); },
+    on: (name) => (name.startsWith('target.') ? !!ground.target?.includes(name.slice(7)) : !!ground.self?.includes(name.startsWith('self.') ? name.slice(5) : name)),
   };
 }
 
@@ -917,7 +921,8 @@ export function authority(gms: string[], present: string[], actor: string): stri
 
 // ---- triggers ----------------------------------------------------------------------------------
 
-export interface Piece { id: string; v: MiniVal; name?: string }
+/** (`on`: the tags of the land or liquid it stands on, see lands.ts: filled in by whoever knows the table.) */
+export interface Piece { id: string; v: MiniVal; name?: string; on?: string[] }
 export interface RollFacts { id: string; total: number; nat: number; ones: number; vs?: number }
 /** Something that happened at the table. `id` names this one happening, the same on every device. */
 export interface GameEvent { on: TriggerOn; id: string; self?: Piece; target?: Piece; roll?: RollFacts }
@@ -931,14 +936,14 @@ export interface Fired { minis: Piece[]; lines: string[]; scripts: string[] }
  */
 export interface ScriptCtx {
   on: TriggerOn; event: string;
-  self?: { id: string; name: string; stats: Record<string, number>; conds: string[] };
-  target?: { id: string; name: string; stats: Record<string, number>; conds: string[] };
+  self?: { id: string; name: string; stats: Record<string, number>; conds: string[]; ground: string[] };
+  target?: { id: string; name: string; stats: Record<string, number>; conds: string[]; ground: string[] };
   roll?: RollFacts;
 }
 export type ScriptRunner = (name: string, ctx: ScriptCtx) => Promise<unknown>;
 
 export function scriptCtx(sys: System, ev: GameEvent): ScriptCtx {
-  const one = (p?: Piece) => { if (!p) return undefined; const s = derive(sys, p.v); return { id: p.id, name: p.name ?? p.v.n ?? '', stats: Object.fromEntries(s.num), conds: s.conds }; };
+  const one = (p?: Piece) => { if (!p) return undefined; const s = derive(sys, p.v); return { id: p.id, name: p.name ?? p.v.n ?? '', stats: Object.fromEntries(s.num), conds: s.conds, ground: [...(p.on ?? [])] }; };
   return { on: ev.on, event: ev.id, self: one(ev.self), target: one(ev.target), ...(ev.roll ? { roll: ev.roll } : {}) };
 }
 
@@ -954,7 +959,7 @@ export function runEdits(sys: System, ev: GameEvent, edits: Edit[], rng: (sides:
   const out: Fired = { minis: [], lines: [], scripts: [] };
   if (applied(ev.self, ev.id) || applied(ev.target, ev.id)) return out;
   let self = ev.self?.v, target = ev.target?.v, roll = ev.roll ?? null;
-  const scope = () => scopeOf(self ? derive(sys, self) : null, target ? derive(sys, target) : null, roll);
+  const scope = () => scopeOf(self ? derive(sys, self) : null, target ? derive(sys, target) : null, roll, { self: ev.self?.on, target: ev.target?.on });
   const nameOf = (p?: Piece) => p?.name || p?.v.n || 'Someone';
   for (const e of edits.slice(0, TRIGGERS * EDITS)) {
     if ('script' in e) { out.scripts.push(e.script); continue; }
@@ -992,7 +997,7 @@ export function runEdits(sys: System, ev: GameEvent, edits: Edit[], rng: (sides:
 /** Everything the system's triggers do about an event. */
 export function fire(sys: System, ev: GameEvent, rng: (sides: number) => number = () => 1): Fired {
   const edits: Edit[] = [];
-  const scope = scopeOf(ev.self ? derive(sys, ev.self.v) : null, ev.target ? derive(sys, ev.target.v) : null, ev.roll ?? null);
+  const scope = scopeOf(ev.self ? derive(sys, ev.self.v) : null, ev.target ? derive(sys, ev.target.v) : null, ev.roll ?? null, { self: ev.self?.on, target: ev.target?.on });
   for (const t of sys.triggers) {
     if (t.on !== ev.on || (t.roll && t.roll !== ev.roll?.id)) continue;
     if (t.if && !evalExpr(t.if, scope)) continue;

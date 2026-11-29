@@ -8,6 +8,7 @@
 import * as THREE from 'three';
 import { detailMap } from './kit';
 import { CELLS } from './groundlook';
+import type { LiquidDef } from './lands';
 
 const CLOCK = { value: 0 };
 /** The time, in seconds, that liquids are drawn at. Leave it be and they lie still. */
@@ -41,6 +42,8 @@ uniform float liquidClock;
 uniform vec4 waders[${MAX_WADERS}];
 uniform vec3 shallow;
 uniform vec3 deep;
+// How see-through, how much foam, how fast it moves, how much it shines of itself.
+uniform vec4 mood;
 varying float vDepth;
 varying float vFall;
 varying vec3 vAt;
@@ -49,7 +52,7 @@ ${CELLS}`;
 
 const WATER = /* glsl */ `
 {
-  float t = liquidClock;
+  float t = liquidClock * mood.z;
   vec2 p = vAt.xz;
   float n1 = texture2D(detailMap, p * 0.13 + vec2(t * 0.011, t * 0.006)).g;
   float n2 = texture2D(detailMap, p * 0.2 - vec2(t * 0.016, -t * 0.01)).b;
@@ -57,7 +60,7 @@ const WATER = /* glsl */ `
   float d = max(vDepth, 0.0);
   // Clear over the shallows, its own colour as the bed falls away.
   vec3 c = mix(shallow, deep, 1.0 - exp(-d * 1.5));
-  float a = mix(0.3, 0.93, 1.0 - exp(-d * 2.0));
+  float a = mix(1.0 - mood.x * 0.7, 1.0 - mood.x * 0.07, 1.0 - exp(-d * 2.0));
   // Whoever stands in it sends rings out.
   float rings = 0.0;
   for (int i = 0; i < ${MAX_WADERS}; i++) {
@@ -70,24 +73,25 @@ const WATER = /* glsl */ `
   // Foam where it laps the land: a line that comes and goes.
   float lap = vDepth + (lWave - 0.5) * 0.14 + sin(t * 0.9 + p.x * 2.1 + p.y * 3.3) * 0.02;
   float foam = smoothstep(0.17, 0.03, lap) * smoothstep(0.3, 0.55, texture2D(detailMap, p * 0.9 + t * 0.02).g + 0.12);
-  foam = max(foam, smoothstep(0.55, 0.95, rings) * 0.6);
+  foam = max(foam, smoothstep(0.55, 0.95, rings) * 0.6) * mood.y;
   if (vFall > 0.25) {
     // Falling: streaks that run down, white where it breaks at the foot.
     float streak = texture2D(detailMap, vec2((p.x + p.y) * 0.9, vAt.y * 0.16 + t * 0.22)).g;
     float over = smoothstep(0.25, 1.0, vFall);
-    c = mix(c, mix(shallow * 1.15, vec3(1.0), smoothstep(0.42, 0.7, streak)), over);
+    c = mix(c, mix(shallow * 1.15, mix(shallow * 1.5, vec3(1.0), mood.y), smoothstep(0.42, 0.7, streak)), over);
     a = mix(a, 0.88, over);
-    foam = max(foam, over * smoothstep(0.35, 0.0, vDepth) * 0.9);
+    foam = max(foam, over * smoothstep(0.35, 0.0, vDepth) * 0.9 * mood.y);
   }
   c = mix(c, vec3(0.96, 0.98, 1.0), foam * 0.88);
   a = max(a, foam * 0.92);
   // (The land hides the sheet where it rises through it; this only softens the very edge.)
   diffuseColor = vec4(c, a * smoothstep(-0.02, 0.04, vDepth));
+  totalEmissiveRadiance += c * mood.w * (0.8 + 0.4 * lWave);
 }`;
 
 const LAVA = /* glsl */ `
 {
-  float t = liquidClock;
+  float t = liquidClock * mood.z;
   vec2 p = vAt.xz;
   float n1 = texture2D(detailMap, p * 0.09 + vec2(t * 0.004, -t * 0.003)).g;
   float n2 = texture2D(detailMap, p * 0.27 + vec2(-t * 0.006, t * 0.005)).b;
@@ -101,8 +105,9 @@ const LAVA = /* glsl */ `
   float gap = 1.0 - smoothstep(0.0, 0.035 + 0.05 * breath + over * 0.3, v.y);
   float body = smoothstep(0.02, 0.5, vDepth) * (0.35 + 0.65 * n1);
   float heat = clamp(gap + body * smoothstep(0.55, 0.8, n2 * 0.5 + n1 * 0.5) * 0.5 + over * 0.3, 0.0, 1.0);
-  vec3 crust = vec3(0.075, 0.055, 0.05) * (0.6 + 0.8 * v.z);
-  vec3 fire = mix(vec3(0.9, 0.13, 0.01), vec3(1.0, 0.72, 0.18), heat * heat);
+  vec3 crust = deep * (0.6 + 0.8 * v.z);
+  // (Where it is only just showing it burns redder than where it lies open.)
+  vec3 fire = mix(shallow * vec3(0.9, 0.2, 0.05), shallow, heat * heat);
   diffuseColor = vec4(mix(crust, fire * 0.5, heat), 1.0);
   totalEmissiveRadiance += fire * heat * (1.25 + 0.4 * breath);
   lWave = 0.5 - v.x * 0.5 * (1.0 - gap); // the plates stand a little proud of the cracks
@@ -117,26 +122,27 @@ const RELIEF = (much: number) => /* glsl */ `
   normal = normalize(abs(det) * normal - sign(det) * (dFdx(dent) * r1 + dFdy(dent) * r2));
 }`;
 
-function liquid(mat: THREE.MeshStandardMaterial, paint: string, swell: number, relief: number, colours: [string, string], key: string): THREE.MeshStandardMaterial {
-  const shallow = { value: new THREE.Color(colours[0]) }, deep = { value: new THREE.Color(colours[1]) };
+/**
+ * The material a liquid is drawn with, from what its definition says of its look: one for each liquid,
+ * whatever the size of the table. Two liquids of the same kind share a program and differ only in what they hand it.
+ */
+export function liquidMaterial(def: LiquidDef): THREE.MeshStandardMaterial {
+  const l = def.look, lava = l.kind === 'lava';
+  const mat = new THREE.MeshStandardMaterial(lava ? { roughness: l.rough, metalness: 0 } : { roughness: l.rough, metalness: 0, transparent: true, depthWrite: false });
+  const shallow = { value: new THREE.Color(l.shallow) }, deep = { value: new THREE.Color(l.deep) };
+  const mood = { value: new THREE.Vector4(l.clear, l.foam, l.speed, l.shine ?? 0) };
   mat.onBeforeCompile = (shader) => {
-    Object.assign(shader.uniforms, { detailMap: { value: detailMap() }, liquidClock: CLOCK, waders: WADERS, shallow, deep });
+    Object.assign(shader.uniforms, { detailMap: { value: detailMap() }, liquidClock: CLOCK, waders: WADERS, shallow, deep, mood });
     const must = (src: string, find: string, put: string): string => {
       if (!src.includes(find)) throw new Error(`liquid shader: nothing to hang on to at "${find}"`);
       return src.replace(find, put);
     };
-    shader.vertexShader = must(must(shader.vertexShader, '#include <common>', `#include <common>\n${VERT_HEAD}`), '#include <begin_vertex>', `#include <begin_vertex>\n${VERT(swell)}`);
+    shader.vertexShader = must(must(shader.vertexShader, '#include <common>', `#include <common>\n${VERT_HEAD}`), '#include <begin_vertex>', `#include <begin_vertex>\n${VERT(lava ? 0.006 : 0.012)}`);
     let f = must(shader.fragmentShader, 'void main() {', `${FRAG_HEAD}\nvoid main() {`);
-    f = must(f, '#include <color_fragment>', `#include <color_fragment>\n${paint}`);
-    f = must(f, '#include <normal_fragment_maps>', `#include <normal_fragment_maps>\n${RELIEF(relief)}`);
+    f = must(f, '#include <color_fragment>', `#include <color_fragment>\n${lava ? LAVA : WATER}`);
+    f = must(f, '#include <normal_fragment_maps>', `#include <normal_fragment_maps>\n${RELIEF(lava ? 0.1 : 0.028)}`);
     shader.fragmentShader = f;
   };
-  mat.customProgramCacheKey = () => `liquid-${key}`;
+  mat.customProgramCacheKey = () => `liquid-${l.kind}`;
   return mat;
 }
-
-/** The material each liquid is drawn with: one of each, whatever the size of the table. */
-export const LIQUID_LOOK: Record<string, () => THREE.MeshStandardMaterial> = {
-  water: () => liquid(new THREE.MeshStandardMaterial({ roughness: 0.2, metalness: 0, transparent: true, depthWrite: false }), WATER, 0.012, 0.028, ['#6fc3cf', '#12456e'], 'water'),
-  lava: () => liquid(new THREE.MeshStandardMaterial({ roughness: 0.75, metalness: 0 }), LAVA, 0.006, 0.1, ['#ff7a2a', '#ff7a2a'], 'lava'),
-};

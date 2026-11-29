@@ -9,6 +9,7 @@
 import { BLOCKS } from './catalog';
 import { GROUND } from './terrain';
 import { LIQUID } from './liquid';
+import { tagsOf } from './lands';
 import type { Store } from './store';
 
 /** `l`: for something that sheds light, how strongly (absent = as modelled, 0 = unlit). */
@@ -360,6 +361,19 @@ function carry(store: Store, x: number, z: number, from: number, by: number, put
     const m = store.get<MiniVal>(k)!;
     if (m.x === x && m.z === z && m.y === from) put(k, { ...m, y: from + by });
   }
+}
+
+/**
+ * What a game system should know of where a figure stands: the tags of the ground under its feet or the liquid
+ * it stands in (lands.ts), and "deep" where that liquid is two levels deep or more. Nothing while it flies.
+ */
+export function standsOn(store: Store, m: Pick<MiniVal, 'x' | 'y' | 'z'> & { e?: number }): string[] {
+  if (m.e || m.y < 1) return [];
+  const id = store.get<CellVal>(bk(m.x, m.y - 1, m.z))?.i;
+  if (!id) return [];
+  const tags = [...tagsOf(id)];
+  if (LIQUID[id] && m.y >= 2 && store.get<CellVal>(bk(m.x, m.y - 2, m.z))?.i === id && !tags.includes('deep')) tags.push('deep');
+  return tags;
 }
 
 /** Under a liquid at the top of a column: the level of the lowest block of it, and what that lies on (null: the bare table). */

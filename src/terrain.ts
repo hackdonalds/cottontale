@@ -7,26 +7,9 @@
 // bare earth, and a drop of two levels or more is a cliff of broken rock. Pure
 // geometry from the columns it is given.
 import * as THREE from 'three';
-import { LIQUID } from './liquid';
+import { GROUND, GROUND_IDS, LIQUID } from './lands';
 
-/**
- * Blocks that are ground. `kind` is what the surface is made of (2 earth/stone, 3 growth). The rest is how it
- * looks close to (groundlook.ts): `grain` is the surface it draws (0 earth, 1 growth, 2 sand, 3 pebbles,
- * 4 cracked, 5 rock, 6 snow, 7 ice, 8 mud), `rough` how dull it is (1) or glossy (0), `rise` how it stands
- * against a neighbour where they meet (the higher creeps over the lower), and `grit` how coarse, if not as `kind` says.
- */
-export interface Ground { color: string; kind: number; grain: number; rough: number; rise: number; grit?: number }
-export const GROUND: Record<string, Ground> = {
-  grass: { color: '#7da04c', kind: 3, grain: 1, rough: 0.95, rise: 0.15 }, meadow: { color: '#5c8a44', kind: 3, grain: 1, rough: 0.95, rise: 0.2 },
-  moss: { color: '#74875c', kind: 3, grain: 1, rough: 0.95, rise: 0.1 },
-  dirt: { color: '#8b5e3c', kind: 2, grain: 0, rough: 0.95, rise: 0 }, mud: { color: '#5b4636', kind: 2, grain: 8, rough: 0.7, rise: -0.15 },
-  sand: { color: '#e2cf96', kind: 2, grain: 2, rough: 1, rise: -0.05, grit: 1.7 }, gravel: { color: '#9a958c', kind: 2, grain: 3, rough: 0.9, rise: 0.1 },
-  clay: { color: '#b5651d', kind: 2, grain: 4, rough: 0.85, rise: 0, grit: 1.8 }, basalt: { color: '#3a3d45', kind: 2, grain: 5, rough: 0.6, rise: 0.2 },
-  snow: { color: '#dde4ec', kind: 2, grain: 6, rough: 0.8, rise: 0.25, grit: 1.55 },
-  ice: { color: '#8fbfd6', kind: 2, grain: 7, rough: 0.15, rise: -0.2, grit: 1.55 },
-};
-/** The grounds in the order the map numbers them. */
-export const GROUND_IDS = Object.keys(GROUND);
+export { GROUND, GROUND_IDS, type Ground } from './lands';
 /**
  * Which ground each cell is, for the shader: a texel a cell, row by row from (x0, z0). Red is the ground's
  * number (255: not ground), green the height of its surface in levels.
@@ -106,7 +89,7 @@ export function buildTerrain(columns: Map<string, Column>, worn: (x: number, z: 
   for (const [key, c] of columns) {
     const [x, z] = key.split(',').map(Number), pool = LIQUID[c.id] && c.under;
     // A liquid lies on the ground under it, or (poured straight onto the table) on a bed of its own making. On a floor it has no bed of ground.
-    const id = pool ? (pool.id === null ? LIQUID[c.id].bed : pool.id) : c.id, g = GROUND[id], y = pool ? pool.y : c.y;
+    const id = pool ? (pool.id === null ? (GROUND[LIQUID[c.id].bed] ? LIQUID[c.id].bed : 'mud') : pool.id) : c.id, g = GROUND[id], y = pool ? pool.y : c.y;
     grid.set(nk(x, z), { h: y + 1, y, id, ground: !!g, wet: pool && g ? c.id : '', color: g ? new THREE.Color(g.color) : null, kind: g?.kind ?? 2 });
   }
   const wornAt = (x: number, z: number): number => {

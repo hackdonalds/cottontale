@@ -8,10 +8,10 @@
 // sand, cracks in clay, stones in gravel, frost and fissures in ice. All of it is worked
 // out in the shader from the one detail pattern the kit already has: no pictures are shipped.
 import * as THREE from 'three';
-import { GROUND, GROUND_IDS, type GroundMap } from './terrain';
+import { type GroundMap } from './terrain';
+import { GROUND, GROUND_IDS, MAX_GROUNDS, onLands } from './lands';
 
-/** How many grounds the shader has room for. */
-export const MAX_GROUNDS = 16;
+export { MAX_GROUNDS };
 
 const blank = (): THREE.DataTexture => {
   const t = new THREE.DataTexture(new Uint8Array([255, 0, 0, 255]), 1, 1, THREE.RGBAFormat);
@@ -24,15 +24,20 @@ const AT = { value: new THREE.Vector4(0, 0, 1, 1) };
 /** For each ground: its colour and what its surface is made of; then its grain, how rough, and how it stands against its neighbours. */
 const COL = { value: Array.from({ length: MAX_GROUNDS }, () => new THREE.Vector4(0.5, 0.5, 0.5, 2)) };
 const LOOK = { value: Array.from({ length: MAX_GROUNDS }, () => new THREE.Vector4(0, 0.9, 0, 0)) };
-{
+/** How many stones, plates or furrows of each grain go to a cell, where a ground does not say. */
+const SIZES = [1, 1, 1, 6.5, 2.8, 1.7, 1, 1.3, 1, 9, 5];
+function palette(): void {
   const c = new THREE.Color();
   GROUND_IDS.slice(0, MAX_GROUNDS).forEach((id, i) => {
     const g = GROUND[id];
+    if (!g) return; // a number nobody holds just now
     c.set(g.color); // (as the renderer reads a material's colour: the numbers the light is worked out in)
     COL.value[i].set(c.r, c.g, c.b, g.grit ?? g.kind);
-    LOOK.value[i].set(g.grain, g.rough, g.rise, 0);
+    LOOK.value[i].set(g.grain, g.rough, g.rise, g.size ?? SIZES[g.grain] ?? 1);
   });
 }
+palette();
+onLands(palette);
 
 /** Hand the shader the map of a newly built ground. */
 export function setGroundMap(map: GroundMap): void {
@@ -113,11 +118,14 @@ gKind = vKind;
   if (top > 0.0) {
     float sum = 0.0, kk = 0.0, rr = 0.0;
     vec3 col = vec3(0.0);
-    float pw[9];
-    for (int i = 0; i < 9; i++) pw[i] = 0.0;
+    float pw[11];
+    for (int i = 0; i < 11; i++) pw[i] = 0.0;
+    // Stones, plates and furrows are the size of whichever ground has most say here.
+    float most = 0.0, size = 1.0;
     for (int i = 0; i < 4; i++) {
       float b = hs[i] - top * 0.66;
       if (b <= 0.0) continue;
+      if (ls[i].x > 2.5 && b > most) { most = b; size = ls[i].w; }
       sum += b;
       col += b * cs[i].rgb;
       kk += b * cs[i].a;
@@ -125,7 +133,7 @@ gKind = vKind;
       pw[int(ls[i].x + 0.5)] += b;
     }
     col /= sum; kk /= sum; rr /= sum;
-    for (int i = 0; i < 9; i++) pw[i] /= sum;
+    for (int i = 0; i < 11; i++) pw[i] /= sum;
     float bump = 0.0;
     // Bare earth: clods, a little darker.
     col *= 1.0 - pw[0] * 0.16 * smoothstep(0.52, 0.7, gMid.g);
@@ -134,19 +142,25 @@ gKind = vKind;
     col *= 1.0 + pw[2] * 0.05 * rip;
     bump += pw[2] * rip * 0.006;
     // Gravel, clay, rock and ice are all stones or plates with gaps between: of different sizes.
-    float plates = pw[3] + pw[4] + pw[5] + pw[7];
+    float plates = pw[3] + pw[4] + pw[5] + pw[7] + pw[9];
     if (plates > 0.02) {
-      float size = pw[3] >= max(pw[4], max(pw[5], pw[7])) ? 6.5 : pw[4] >= max(pw[5], pw[7]) ? 2.8 : pw[5] >= pw[7] ? 1.7 : 1.3;
       vec3 v = gCells(gp * size + (gMid.gb - 0.5) * 0.6);
-      float gap = 1.0 - smoothstep(0.0, 0.08, v.y), crack = 1.0 - smoothstep(0.0, 0.035, v.y);
-      col *= 1.0 + pw[3] * ((v.z - 0.5) * 0.5 - gap * 0.35); // pebbles, each its own shade
-      bump += pw[3] * (0.5 - v.x) * 0.02;
+      float gap = 1.0 - smoothstep(0.02, 0.11, v.y), crack = 1.0 - smoothstep(0.0, 0.035, v.y), joint = 1.0 - smoothstep(0.015, 0.06, v.y);
+      col *= 1.0 + pw[3] * ((v.z - 0.5) * 0.5 - gap * 0.6); // pebbles, each its own shade, dark between
+      bump += pw[3] * ((0.5 - v.x) * 0.02 - gap * 0.03);
       col *= 1.0 + pw[4] * ((v.z - 0.5) * 0.12 - crack * 0.5); // clay, dried and split
       bump -= pw[4] * crack * 0.02;
-      col *= 1.0 + pw[5] * ((v.z - 0.5) * 0.3 - crack * 0.5); // slabs of rock
-      bump -= pw[5] * crack * 0.03;
+      col *= 1.0 + pw[5] * ((v.z - 0.5) * 0.34 - joint * 0.62); // slabs of rock, and the joints between them
+      bump -= pw[5] * joint * 0.04;
       col = mix(col, vec3(0.86, 0.93, 0.97), pw[7] * crack * 0.8); // fissures in ice show pale
+      // Fallen leaves: most cells are bare earth, some a leaf, brown through ochre to rust.
+      vec3 leaf = mix(vec3(0.36, 0.2, 0.09), vec3(0.58, 0.4, 0.14), fract(v.z * 7.3));
+      col = mix(col, leaf, pw[9] * step(0.62, v.z) * smoothstep(0.4, 0.28, v.x) * 0.8);
     }
+    // Ploughed land: ridge and furrow, the furrows in shadow.
+    float row = sin(gp.x * size * 6.2832 + (gWob.g - 0.5) * 1.5);
+    col *= 1.0 + pw[10] * row * 0.16;
+    bump += pw[10] * row * 0.025;
     // Snow: blue in its hollows, and here and there a glint.
     col = mix(col, col * vec3(0.7, 0.8, 0.98), pw[6] * smoothstep(0.58, 0.36, gWob.g * 0.6 + gMid.g * 0.4) * 0.85);
     bump += pw[6] * (gWob.g - 0.5) * 0.06;
