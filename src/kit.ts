@@ -82,7 +82,7 @@ export function setWind(seconds: number, strength: number): void { WIND.value.se
  */
 export function withDetail<T extends THREE.MeshStandardMaterial>(mat: T, terrain = false): T {
   if (terrain) mat.defines = { ...mat.defines, TERRAIN: '' };
-  const shared = 'varying vec3 vDetailPos;\nvarying vec3 vDetailDir;\nvarying float vKind;\nvarying float vGround;\nvarying vec3 vLiving;';
+  const shared = 'varying vec3 vDetailPos;\nvarying vec3 vDetailDir;\nvarying float vKind;\nvarying float vGround;\nvarying vec3 vLiving;\nvarying float vFoot;';
   mat.onBeforeCompile = (shader) => {
     shader.uniforms.detailMap = { value: (detail ??= detailTexture()) };
     shader.uniforms.season = SEASON;
@@ -95,6 +95,7 @@ export function withDetail<T extends THREE.MeshStandardMaterial>(mat: T, terrain
         vKind = kind;
         vGround = 0.0;
         vLiving = vec3(0.0);
+        vFoot = 99.0;
         #if defined(TERRAIN)
           // The terrain mesh is already in world space; its upward faces are open ground.
           vGround = step(0.5, normal.y);
@@ -109,6 +110,7 @@ export function withDetail<T extends THREE.MeshStandardMaterial>(mat: T, terrain
           vDetailPos += fract(sin(vec3(dot(home, vec3(12.9898, 78.233, 37.719)), dot(home, vec3(39.346, 11.135, 83.155)), dot(home, vec3(73.156, 52.235, 9.151)))) * 43758.5453) * 16.0;
           // A standing thing lives through the seasons: its own roll of the dice, and how much sky each face sees.
           vLiving = vec3(1.0, fract(sin(dot(home, vec3(4.898, 7.23, 3.71))) * 43758.5453), smoothstep(0.1, 0.6, normal.y));
+          vFoot = position.y; // how high above its own foot
           // A light breeze: leaves and needles sway, more the higher they are above the piece's foot,
           // and each piece in its own time. (Shadows stay put: the shadow map is not redrawn for this.)
           float gust = dot(home, vec3(1.7, 0.3, 2.3));
@@ -167,7 +169,30 @@ export function withDetail<T extends THREE.MeshStandardMaterial>(mat: T, terrain
           diffuseColor.rgb = mix(diffuseColor.rgb, turned, leafy * step(0.1, vLiving.y) * 0.92);
         } else if (season > 2.5) { // winter: snow lying on whatever still has needles or leaves
           diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.92, 0.95, 1.0), max(leafy, evergreen) * vLiving.z * (0.3 + 0.5 * smoothstep(0.42, 0.56, fine)));
-        }`)
+        }
+        #ifndef TERRAIN
+          // Stone that has stood out in the weather: moss gathers on what faces the sky, lichen spots the
+          // sides, the foot is darker where the ground keeps it damp, and rain has left streaks down the faces.
+          // Each piece (each cell, for blocks and walls) is its own age, so no two weather alike.
+          if (detailMask.y > 0.5) {
+            vec3 faceUp = normalize(vDetailDir);
+            #ifdef USE_INSTANCING
+              float age = 0.3 + 0.55 * fract(sin(dot(floor(vDetailPos.xz + 0.5), vec2(12.9898, 78.233))) * 43758.5453);
+            #else
+              float age = 0.3 + 0.55 * vLiving.y;
+            #endif
+            float sky = smoothstep(0.45, 0.85, faceUp.y), side = 1.0 - smoothstep(0.3, 0.6, abs(faceUp.y));
+            float mossy = sky * smoothstep(0.66 - age * 0.25, 0.76 - age * 0.25, lie.g * 0.5 + far.b * 0.5 + (fine - 0.5) * 0.35);
+            diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(0.3, 0.42, 0.16) * (0.85 + 0.3 * far.g), mossy * 0.9);
+            float lichen = side * smoothstep(0.7, 0.76, fine) * smoothstep(0.45, 0.62, far.r) * age;
+            diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(1.32, 1.26, 0.92), lichen);
+            float damp = (1.0 - smoothstep(0.02, 0.16 + 0.12 * lie.r, vFoot)) * (0.5 + age * 0.6);
+            diffuseColor.rgb *= 1.0 - damp * 0.3;
+            // (Stone detail on a side lies with u up the face, so stretching u draws streaks that run down it.)
+            float streak = side * smoothstep(0.58, 0.72, texture2D(detailMap, vec2(detailUv.x * 0.05 + 0.37, detailUv.y * 2.3)).b) * age;
+            diffuseColor.rgb *= 1.0 - streak * 0.35;
+          }
+        #endif`)
       // Relief: the same pattern that tints the surface also dents it, so stone and timber
       // catch the light across their grain instead of lying flat. Worked out from how the
       // pattern changes across the screen, so no tangents or normal maps are needed.
