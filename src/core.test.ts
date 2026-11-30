@@ -820,6 +820,16 @@ describe('terrain', () => {
     expect(t.height(0, 1, 10, 10)).toBe(3);
     const at = (x: number, z: number) => t.map.data[((z - t.map.z0) * t.map.w + x - t.map.x0) * 4];
     expect(at(1, 1)).toBe(GROUND_IDS.indexOf('sand')); // the shader is told what the bed is made of
+    // ...and how far over the bed the water's surface stands, in sixteenths, so it can wet the ground up to there; dry land has none.
+    const sea = (x: number, z: number) => t.map.data[((z - t.map.z0) * t.map.w + x - t.map.x0) * 4 + 2];
+    expect(sea(1, 1)).toBe(Math.round((1 - LIQUID.water.low) * 16));
+    expect(sea(2, 1)).toBe(Math.round((2 - LIQUID.water.low) * 16));
+    // Dry land beside the water is told how far it stands over it, so the shader can dampen it; land with none beside it is told nothing.
+    const shore = (x: number, z: number) => t.map.data[((z - t.map.z0) * t.map.w + x - t.map.x0) * 4 + 3];
+    expect(sea(0, 1)).toBe(255);
+    expect(shore(0, 1)).toBe(Math.round(LIQUID.water.low * 16));
+    expect(shore(1, 1)).toBe(255);
+    expect([sea(3, 1), shore(3, 1)]).toEqual([255, Math.round(LIQUID.water.low * 16)]);
 
     const pools = new Map([...land].filter(([, c]) => LIQUID[c.id]));
     const sheet = buildLiquid('water', pools, t.height, (x, z) => !land.has(`${x},${z}`))!;

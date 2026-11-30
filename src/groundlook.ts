@@ -52,9 +52,11 @@ export function setGroundMap(map: GroundMap): void {
 
 /** Stones lying side by side, for any shader that wants them: `gCells` and the dice it rolls, `gHash`. */
 export const CELLS = /* glsl */ `
+// (Without sine: the same on every GPU, however far from the middle of the table. After David Hoskins, MIT.)
 vec2 gHash(vec2 p) {
-  p = vec2(dot(p, vec2(127.1, 311.7)), dot(p, vec2(269.5, 183.3)));
-  return fract(sin(p) * 43758.5453);
+  vec3 q = fract(vec3(p.xyx) * vec3(0.1031, 0.1030, 0.0973));
+  q += dot(q, q.yzx + 33.33);
+  return fract((q.xx + q.yz) * q.zy);
 }
 // Stones lying side by side: how far to the middle of the nearest, how near the gap between two (0 in it), and a number for the stone.
 vec3 gCells(vec2 p) {
@@ -90,6 +92,10 @@ gKind = vKind;
   vec2 gp = vDetailPos.xz;
   vec3 gMid = texture2D(detailMap, gp * 0.21 + 0.13).rgb;
   vec3 gWob = texture2D(detailMap, gp * 0.047 + 0.61).rgb;
+  // How much of a cell one pixel covers: detail finer than a pixel or two is faded to its average, not
+  // left to flicker as the camera moves, and stones too small to see are not worked out at all.
+  float gPx = max(fwidth(gp.x), fwidth(gp.y));
+  float gWet = 0.0;
   // Which cells this spot lies between. The line is not drawn where the grid has it: it wanders.
   vec2 gc = gp + (gWob.gb - 0.5) * 0.6 + (gMid.gb - 0.5) * 0.14 - 0.5;
   vec2 g0 = floor(gc);
@@ -110,6 +116,10 @@ gKind = vKind;
     if (id >= ${MAX_GROUNDS} || abs(m.g * 255.0 - vDetailPos.y) > 1.6) continue;
     cs[i] = groundCol[id];
     ls[i] = groundLook[id];
+    // Under water, and on land beside it up to a little over where it lies, the ground is wet. Blue: how far over
+    // this cell's ground water stands; alpha: how far this cell's ground stands over the water beside it (sixteenths).
+    float sea = m.b < 0.999 ? (m.g + m.b / 16.0) * 255.0 : m.a < 0.999 ? (m.g - m.a / 16.0) * 255.0 : -1e4;
+    gWet += w * smoothstep(0.65, 0.3, vDetailPos.y - sea);
     // Each ground stands a little higher here and lower there, and the one that stands highest shows.
     float n = (id & 1) == 0 ? gMid.g : gMid.b;
     hs[i] = w * max(0.05, 1.0 + (n - 0.5) * 1.8 + ls[i].z);
@@ -135,15 +145,25 @@ gKind = vKind;
     col /= sum; kk /= sum; rr /= sum;
     for (int i = 0; i < 11; i++) pw[i] /= sum;
     float bump = 0.0;
+    // The wet edge wanders like every other border, and the ground drinks it in unevenly.
+    gWet = smoothstep(0.2, 0.6, gWet + (gMid.g - 0.5) * 0.5);
     // Bare earth: clods, a little darker.
     col *= 1.0 - pw[0] * 0.16 * smoothstep(0.52, 0.7, gMid.g);
-    // Sand: ripples the wind left, never quite straight.
-    float rip = sin((gp.x * 0.8 + gp.y * 0.45) * 11.0 + gWob.g * 9.0);
-    col *= 1.0 + pw[2] * 0.05 * rip;
-    bump += pw[2] * rip * 0.006;
+    // Sand: ripples the wind left, never quite straight: a long gentle side to windward and a short steep
+    // one in its lee. They stand on the rises and smooth out in the hollows and where the sand is wet.
+    float rs = fract((gp.x * 0.8 + gp.y * 0.45) * 1.75 + gWob.g * 1.43);
+    float rip = rs < 0.75 ? rs / 0.75 : (1.0 - rs) * 4.0;
+    rip = (rip * rip * (3.0 - 2.0 * rip) * 2.0 - 1.0) * smoothstep(0.25, 0.5, gMid.g) * (1.0 - gWet) * (1.0 - smoothstep(0.12, 0.35, gPx * 1.6));
+    col *= 1.0 + pw[2] * 0.08 * rip;
+    bump += pw[2] * rip * 0.014;
     // Gravel, clay, rock and ice are all stones or plates with gaps between: of different sizes.
     float plates = pw[3] + pw[4] + pw[5] + pw[7] + pw[9];
-    if (plates > 0.02) {
+    // How many pixels across a stone is: below about two it fades to what a stone looks like on average.
+    float gSee = 1.0 - smoothstep(0.25, 0.7, gPx * size);
+    vec3 flat_ = col * (1.0 - pw[3] * 0.17 - pw[4] * 0.04 - pw[5] * 0.12);
+    if (plates > 0.02 && gSee <= 0.0) col = flat_;
+    else if (plates > 0.02) {
+      float pb = bump;
       vec3 v = gCells(gp * size + (gMid.gb - 0.5) * 0.6);
       float gap = 1.0 - smoothstep(0.02, 0.11, v.y), crack = 1.0 - smoothstep(0.0, 0.035, v.y), joint = 1.0 - smoothstep(0.015, 0.06, v.y);
       col *= 1.0 + pw[3] * ((v.z - 0.5) * 0.5 - gap * 0.6); // pebbles, each its own shade, dark between
@@ -156,15 +176,17 @@ gKind = vKind;
       // Fallen leaves: most cells are bare earth, some a leaf, brown through ochre to rust.
       vec3 leaf = mix(vec3(0.36, 0.2, 0.09), vec3(0.58, 0.4, 0.14), fract(v.z * 7.3));
       col = mix(col, leaf, pw[9] * step(0.62, v.z) * smoothstep(0.4, 0.28, v.x) * 0.8);
+      col = mix(flat_, col, gSee);
+      bump = mix(pb, bump, gSee);
     }
     // Ploughed land: ridge and furrow, the furrows in shadow.
-    float row = sin(gp.x * size * 6.2832 + (gWob.g - 0.5) * 1.5);
+    float row = sin(gp.x * size * 6.2832 + (gWob.g - 0.5) * 1.5) * (1.0 - smoothstep(0.12, 0.35, gPx * size));
     col *= 1.0 + pw[10] * row * 0.16;
     bump += pw[10] * row * 0.025;
     // Snow: blue in its hollows, and here and there a glint.
     col = mix(col, col * vec3(0.7, 0.8, 0.98), pw[6] * smoothstep(0.58, 0.36, gWob.g * 0.6 + gMid.g * 0.4) * 0.85);
     bump += pw[6] * (gWob.g - 0.5) * 0.06;
-    float glint = step(0.992, gHash(floor(gp * 70.0)).x) * (1.0 - smoothstep(0.3, 0.8, fwidth(gp.x) * 70.0));
+    float glint = step(0.992, gHash(floor(gp * 70.0)).x) * (1.0 - smoothstep(0.3, 0.8, gPx * 70.0));
     col += pw[6] * glint * 0.35;
     // Ice: clear and dark in places, frosted over in others.
     float frost = smoothstep(0.45, 0.7, gMid.b * 0.6 + gWob.g * 0.4);
@@ -181,6 +203,23 @@ gKind = vKind;
     gKind = mix(kk, 2.0, a);
     gRough = mix(clamp(rr, 0.04, 1.0), 0.92, a);
     gBump = bump * (1.0 - a);
+    // Wet ground is darker and shines: under the water, and the strip above it that the water wicks into.
+    diffuseColor.rgb *= 1.0 - gWet * 0.42;
+    gRough = mix(gRough, 0.3, gWet);
+  }
+  // Rock faces and cut banks (a face is all its own paint): thin beds lying across them, some standing
+  // proud, and dark streaks run down from the brow where water has seeped for years.
+  float gFace = step(0.999, vOver.a) * (1.0 - smoothstep(0.35, 0.6, abs(normalize(vDetailDir).y)));
+  if (gFace > 0.0) {
+    vec3 at = vDetailPos;
+    vec2 across = normalize(vDetailDir.xz + 1e-4);
+    float along = dot(at.xz, vec2(-across.y, across.x));
+    // (The wood channel is long streaks: laid along the face, they are beds a level apart and laminae within them.)
+    float lam = texture2D(detailMap, vec2(along * 0.02 + 0.41, at.y * 0.5 + (gWob.g - 0.5) * 0.04)).r;
+    float bed = smoothstep(0.35, 0.65, lam);
+    float seep = smoothstep(0.55, 0.75, texture2D(detailMap, vec2(along * 1.3, at.y * 0.06 + 0.2)).b) * smoothstep(0.4, 0.6, gWob.b);
+    diffuseColor.rgb *= mix(1.0, (0.9 + 0.2 * bed) * (1.0 - seep * 0.4), gFace * (1.0 - smoothstep(0.08, 0.25, gPx * 1.7)));
+    gBump += (bed - 0.5) * 0.03 * gFace;
   }
 }`;
 

@@ -12,7 +12,9 @@ import { GROUND, GROUND_IDS, LIQUID } from './lands';
 export { GROUND, GROUND_IDS, type Ground } from './lands';
 /**
  * Which ground each cell is, for the shader: a texel a cell, row by row from (x0, z0). Red is the ground's
- * number (255: not ground), green the height of its surface in levels.
+ * number (255: not ground), green the height of its surface in levels, blue (255: none) how far over that the
+ * surface of water on it stands, in sixteenths, and alpha (255: none), on dry ground beside water, how far its
+ * surface stands over the water's, in sixteenths.
  */
 export interface GroundMap { x0: number; z0: number; w: number; h: number; data: Uint8Array }
 
@@ -69,7 +71,8 @@ function ease(f: number): number {
  * What the ground needs to know of a column. Under a liquid the ground carries on as its bed: `id` is then
  * the ground it lies on, `h` the top of that, and `wet` the liquid over it.
  */
-interface Cell { h: number; y: number; id: string; ground: boolean; wet: string; color: THREE.Color | null; kind: number }
+/** (`sea`: how far over the ground's top the surface of a liquid on it stands, for one that is not hot; -1 for none.) */
+interface Cell { h: number; y: number; id: string; ground: boolean; wet: string; sea: number; color: THREE.Color | null; kind: number }
 /** The land at one point, as one of the cells around it sees it. */
 /** (`o`: the colour the lie of the land lays over the ground here, and how much of it shows.) */
 interface Spot { h: number; r: number; g: number; b: number; k: number; o: [r: number, g: number, b: number, a: number] }
@@ -90,7 +93,8 @@ export function buildTerrain(columns: Map<string, Column>, worn: (x: number, z: 
     const [x, z] = key.split(',').map(Number), pool = LIQUID[c.id] && c.under;
     // A liquid lies on the ground under it, or (poured straight onto the table) on a bed of its own making. On a floor it has no bed of ground.
     const id = pool ? (pool.id === null ? (GROUND[LIQUID[c.id].bed] ? LIQUID[c.id].bed : 'mud') : pool.id) : c.id, g = GROUND[id], y = pool ? pool.y : c.y;
-    grid.set(nk(x, z), { h: y + 1, y, id, ground: !!g, wet: pool && g ? c.id : '', color: g ? new THREE.Color(g.color) : null, kind: g?.kind ?? 2 });
+    const sea = pool && g && !LIQUID[c.id].glow ? Math.max(0, c.y - y - LIQUID[c.id].low) : -1;
+    grid.set(nk(x, z), { h: y + 1, y, id, ground: !!g, wet: pool && g ? c.id : '', sea, color: g ? new THREE.Color(g.color) : null, kind: g?.kind ?? 2 });
   }
   const wornAt = (x: number, z: number): number => {
     const k = nk(x, z);
@@ -288,6 +292,17 @@ export function buildTerrain(columns: Map<string, Column>, worn: (x: number, z: 
     const i = ((z - z0) * mw + x - x0) * 4;
     data[i] = n;
     data[i + 1] = c.h;
+    // Where water lies on it, how far over the ground its surface stands, in sixteenths (the shader wets the ground up to there and a little above).
+    if (c.sea >= 0) data[i + 2] = Math.min(254, Math.round(c.sea * 16));
+    else {
+      // Dry ground beside water a little under its surface is damp: the highest such water round it.
+      let near = -Infinity;
+      for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) {
+        const n = grid.get(nk(x + dx, z + dz));
+        if (n && n.sea >= 0 && n.h + n.sea > c.h - 1 && n.h + n.sea <= c.h) near = Math.max(near, n.h + n.sea);
+      }
+      if (near > -Infinity) data[i + 3] = Math.min(254, Math.round((c.h - near) * 16));
+    }
   }
   const height: Terrain['height'] = (x, z, iu, iv) => {
     const c = grid.get(nk(x, z));
